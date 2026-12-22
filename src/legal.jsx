@@ -1,0 +1,22 @@
+const contact = import.meta.env.VITE_CONTACT || '[contact email]'
+const pages = {
+  Privacy: [
+    ['What we collect', 'Your email, name, date of birth, photo and bio, a government ID photo, a selfie, a trusted contact number, your likes, matches, messages, reports and blocks.'],
+    ['Why', 'To confirm you are 18 or older and a real person, to show your profile to other verified members, and to keep people safe.'],
+    ['Who sees it', 'Other verified members see your name, age, photo, bio and area. Only you and our admins can see your ID, selfie, date of birth and contact number. We do not sell your data.'],
+    ['Where it is kept', 'With our hosting providers, Supabase and Cloudflare, which may store it outside Nigeria.'],
+    ['How long', 'Until you ask us to delete your account. Email us and we will remove your profile, documents and messages within 30 days, unless the law requires us to keep something.'],
+    ['Your rights', 'Under the Nigeria Data Protection Act 2023 you can ask to see, correct or delete your data, withdraw consent, or complain to the Nigeria Data Protection Commission.'],
+  ],
+  Terms: [
+    ['Who can join', 'You must be 18 or older, use your own identity and keep one account.'],
+    ['How to behave', 'No harassment, threats, scams, asking strangers for money, selling sexual services, or posting photos of other people without permission.'],
+    ['Safety', 'We check documents by hand, but a check is not a guarantee about anyone. Meet in public places and tell someone you trust. In an emergency call 112.'],
+    ['Removal', 'We can suspend or remove accounts that break these rules.'],
+    ['This is an early release', 'Features may change or fail. Concierge, creator subscriptions and payments are not open yet.'],
+  ],
+}
+export default function Legal({ name, back }) {
+  return <main><button onClick={back}>Back</button><h1 style={{ marginTop: 16 }}>{name === 'Terms' ? 'Terms of use' : 'Privacy policy'}</h1>
+    {pages[name].map(([h, t]) => <div key={h}><h2>{h}</h2><p>{t}</p></div>)}<p className="soft">Contact: {contact}</p></main>
+}

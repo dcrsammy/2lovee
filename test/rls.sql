@@ -1,0 +1,36 @@
+\set ON_ERROR_STOP on
+insert into auth.users values('00000000-0000-0000-0000-00000000000a'),('00000000-0000-0000-0000-00000000000b'),('00000000-0000-0000-0000-00000000000c'),('00000000-0000-0000-0000-00000000000d');
+create function t_as(u text) returns void language sql as $$ select set_config('test.uid','00000000-0000-0000-0000-00000000000'||u,false) $$;
+grant execute on function t_as to authenticated;
+set role authenticated;
+select t_as('a'); select signup('Ada','1999-01-01',false,false);
+select t_as('b'); select signup('Bola','1998-01-01',false,false);
+select t_as('c'); select signup('Funke','1997-01-01',false,true);
+select t_as('d'); select signup('Admin','1990-01-01',false,false);
+reset role; update profiles set is_admin=true, verified=true where name='Admin'; set role authenticated;
+-- cannot self-verify
+select t_as('a');
+do $$ begin update profiles set verified=true where id=auth.uid(); raise exception 'FAIL self verify'; exception when insufficient_privilege then null; end $$;
+do $$ begin perform swipe('00000000-0000-0000-0000-00000000000b','date',true); raise exception 'FAIL unverified swipe'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; end $$;
+select t_as('d'); select admin_verify('00000000-0000-0000-0000-00000000000a',true); select admin_verify('00000000-0000-0000-0000-00000000000b',true); select admin_verify('00000000-0000-0000-0000-00000000000c',true);
+select t_as('a'); select swipe('00000000-0000-0000-0000-00000000000b','date',true);
+select t_as('b'); select swipe('00000000-0000-0000-0000-00000000000a','date',true);
+insert into messages(match_id,sender,body) select id,auth.uid(),'hi' from matches;
+select t_as('c'); do $$ begin assert (select count(*) from messages)=0, 'FAIL outsider reads chat'; end $$;
+select t_as('a'); select post_task('Market shopping','Bisi market',now()+interval '1 day',3000);
+select t_as('b'); do $$ begin assert (select count(*) from tasks)=0, 'FAIL non-concierge sees feed'; end $$;
+select t_as('c'); select task_action(id,'accept') from tasks;
+do $$ begin perform task_action(1,'start'); raise exception 'FAIL start before payment'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; end $$;
+do $$ begin insert into payments values('x',auth.uid(),'task','1',1,'paid'); raise exception 'FAIL fake payment'; exception when insufficient_privilege then null; end $$;
+do $$ begin insert into subscriptions values(auth.uid(),auth.uid(),now()+interval '1 year'); raise exception 'FAIL free subscription'; exception when insufficient_privilege then null; end $$;
+reset role; update tasks set status='paid'; set role authenticated;
+select t_as('c'); select task_action(1,'start'); select task_action(1,'finish');
+select t_as('a'); select task_action(1,'confirm');
+do $$ begin assert (select status from tasks)='confirmed', 'FAIL flow'; assert (select count(*) from private)=1, 'FAIL private leak'; end $$;
+select 'ALL CHECKS PASSED';
+do $$ begin perform apply_payment('x',100); raise exception 'FAIL user can apply payment'; exception when insufficient_privilege then null; end $$;
+reset role; insert into payments values('s1','00000000-0000-0000-0000-00000000000a','subscription','00000000-0000-0000-0000-00000000000c',1000,'pending');
+select apply_payment('s1',1); do $$ begin assert (select count(*) from subscriptions)=0,'FAIL underpaid'; end $$;
+select apply_payment('s1',100000); select apply_payment('s1',100000);
+do $$ begin assert (select until from subscriptions) < now()+interval '31 days','FAIL double apply'; end $$;
+select 'PAYMENT CHECKS PASSED';
