@@ -78,7 +78,7 @@ export function Discover({ me }) {
   }} />}</>
 }
 
-export function Chat({ me, column, id, back, person, note }) {
+export function Chat({ me, column, id, back, person, note, view }) {
   const [list, setList] = useState([]), [text, setText] = useState('')
   const fetchAll = () => db.from('messages').select().eq(column, id).order('id').then(r => r.data && setList(r.data))
   const end = useRef(null)
@@ -97,21 +97,30 @@ export function Chat({ me, column, id, back, person, note }) {
   }
   const send = e => { e.preventDefault(); if (text.trim()) post(text.trim()) }
   const starters = column === 'match_id' ? ['Hi, how is your day?', 'What do you do for fun?'] : ['I am on my way', 'Where exactly should we meet?']
-  return <><div className="chathead"><button onClick={back}>Back</button>{person ? <><Avatar p={person} /><span><b>{person.name}</b>{note && <small>{note}</small>}</span></> : <b>Task chat</b>}</div>
+  return <><div className="chathead"><button onClick={back}>Back</button>{person ? <button className="peek" onClick={view}><Avatar p={person} /><span><b>{person.name}</b><small>{note ? `${note} · ` : ''}View profile</small></span></button> : <b>Task chat</b>}</div>
     <div className="thread">{list.length === 0 && <div className="starters">{starters.map(t => <button key={t} onClick={() => post(t)}>{t}</button>)}</div>}
       {list.map(m => <div key={m.id} className={'msg' + (m.sender === me.id ? ' mine' : '')}>{m.body}</div>)}<div ref={end} /></div>
     <form className="composer" onSubmit={send}><input aria-label="Message" value={text} onChange={e => setText(e.target.value)} placeholder="Message" maxLength="2000" /><button className="go">Send</button></form></>
 }
 
+function Person({ p, km, back }) {
+  return <><div className="chathead"><button onClick={back}>Back to chat</button></div>
+    <div className="portrait adire" style={p.photo_url ? { backgroundImage: `url("${p.photo_url}")` } : {}} role="img" aria-label={`Photo of ${p.name}`}>{!p.photo_url && <span>{p.name[0]}</span>}</div>
+    <h1>{p.name}, {p.age}</h1><p className="soft">{[p.area, away(km)].filter(Boolean).join(' · ')}</p>
+    <p className="bio">{p.bio || `${p.name} has not written a bio yet.`}</p></>
+}
+
 export function Messages({ me }) {
-  const [open, setOpen] = useState(null), { km } = useDistances()
+  const [open, setOpen] = useState(null), [viewing, setViewing] = useState(false), { km } = useDistances()
   const [list, reload] = useLoad(async () => {
     const m = await run(db.from('matches').select())
     const ids = m.map(x => x.a === me.id ? x.b : x.a)
-    const [people, msgs] = m.length ? await Promise.all([run(db.from('profiles').select('id,name,photo_url').in('id', ids)), run(db.from('messages').select().in('match_id', m.map(x => x.id)).order('id'))]) : [[], []]
+    const [people, msgs] = m.length ? await Promise.all([run(db.from('profiles').select('id,name,photo_url,age,bio,area').in('id', ids)), run(db.from('messages').select().in('match_id', m.map(x => x.id)).order('id'))]) : [[], []]
     return m.map(x => ({ id: x.id, person: people.find(p => p.id === (x.a === me.id ? x.b : x.a)), last: msgs.filter(y => y.match_id === x.id).at(-1) })).filter(x => x.person)
   }, [open], 'messages:' + me.id)
-  if (open) return <><Chat me={me} column="match_id" id={open.id} person={open.person} note={away(km?.[open.person.id])} back={() => setOpen(null)} />
+  if (open && viewing) return <><Person p={open.person} km={km?.[open.person.id]} back={() => setViewing(false)} />
+    <Safety id={open.person.id} done={() => { setViewing(false); setOpen(null); reload() }} /></>
+  if (open) return <><Chat view={() => setViewing(true)} me={me} column="match_id" id={open.id} person={open.person} note={away(km?.[open.person.id])} back={() => setOpen(null)} />
     <Safety id={open.person.id} done={() => { setOpen(null); reload() }} /></>
   return <><h1>Messages</h1>{!list && <Loading />}{list?.length === 0 && <Empty><p>No matches yet. Keep swiping in Discover.</p></Empty>}
     {list?.map(x => <button key={x.id} className="box person" onClick={() => setOpen(x)}><Avatar p={x.person} /><span className="grow"><b>{x.person.name}</b>{km?.[x.person.id] != null && <em>{away(km[x.person.id])}</em>}<small>{x.last ? x.last.body : 'New match. Say hello.'}</small></span></button>)}</>

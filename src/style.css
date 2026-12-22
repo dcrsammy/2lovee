@@ -42,6 +42,8 @@ main>.deck{flex:1 1 0;min-height:240px}
 .quiet{display:flex;justify-content:center;gap:4px}.quiet button{border:0;background:none;color:var(--soft);font-size:12px;font-weight:600;padding:8px 12px}.quiet .danger{color:var(--bad)}
 .ask{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 8px 8px 14px;margin-bottom:10px;border:1px solid var(--line);border-radius:14px;background:var(--card);font-size:13px}.ask button{flex:none;font-size:13px;padding:8px 12px}
 .person em{display:block;font-style:normal;font-size:12px;font-weight:700;color:var(--brand)}.chathead small{display:block;color:var(--soft);font-size:12px}
+.peek{display:flex;align-items:center;gap:10px;min-width:0;text-align:left;border:0;background:none}.chathead .peek{padding:0}.peek b{display:block}
+.portrait{width:100%;aspect-ratio:4/5;border-radius:20px;margin:14px 0 16px;display:grid;place-items:center;color:#ffffffb8;font-size:76px;background-position:center;background-size:cover}.bio{white-space:pre-wrap;overflow-wrap:anywhere}
 .empty{margin:auto;text-align:center;padding:32px 16px;color:var(--soft)}.empty i{display:none}
 
 .person{display:flex;align-items:center;gap:12px}.person span.grow{flex:1;min-width:0}.person small{display:block;color:var(--soft);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
