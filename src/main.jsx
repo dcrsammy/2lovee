@@ -19,6 +19,27 @@ function App() {
   return session ? <Home key={session.user.id} uid={session.user.id} /> : <Auth />
 }
 
+// a dot on Messages for a new match or message; remembered on this device
+function useUnread(uid, looking) {
+  const [fresh, set] = useState(false)
+  useEffect(() => {
+    const key = 'seen:' + uid
+    const check = async () => {
+      const [m, x] = await Promise.all([db.from('messages').select('id,sender,match_id').order('id', { ascending: false }).limit(30), db.from('matches').select('id')])
+      if (m.error || x.error) return
+      const now = [Math.max(0, ...(m.data || []).filter(y => y.match_id && y.sender !== uid).map(y => y.id)), Math.max(0, ...(x.data || []).map(y => y.id))]
+      let seen = [0, 0]
+      try { seen = JSON.parse(localStorage.getItem(key)) || seen; if (looking) localStorage.setItem(key, JSON.stringify(now)) } catch {}
+      set(!looking && now.some((n, i) => n > seen[i]))
+    }
+    check()
+    const ch = db.channel('inbox-' + uid).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, check).subscribe()
+    const timer = setInterval(check, 30000) // matches are not pushed, so look again now and then
+    return () => { clearInterval(timer); db.removeChannel(ch) }
+  }, [uid, looking])
+  return fresh
+}
+
 function Home({ uid }) {
   const [me, reload] = useLoad(async () => {
     const [p, s] = await Promise.all([
@@ -32,6 +53,7 @@ function Home({ uid }) {
     Promise.all([db.rpc('distances'), navigator.permissions?.query({ name: 'geolocation' })])
       .then(([r, p]) => { if (p?.state === 'granted' && r.data?.some(x => x.id === uid)) locate() }).catch(() => {})
   }, [uid])
+  const fresh = useUnread(uid, tab === 'Messages')
   if (!me) return <main><Loading /></main>
   if (!me.p) return <Onboard done={reload} />
   const { p, s } = me
@@ -47,7 +69,7 @@ function Home({ uid }) {
         <button className="go" onClick={() => setTab('Profile')}>Go to verification</button></>
         : <Page me={p} priv={s} reload={reload} />}
     </main>
-    <nav className="tabs">{tabs.map(t => <button key={t} aria-pressed={t === tab} onClick={() => { setTab(t); reload() }}><Icon name={t} />{t}</button>)}</nav>
+    <nav className="tabs">{tabs.map(t => <button key={t} aria-pressed={t === tab} onClick={() => { setTab(t); reload() }}><Icon name={t} />{t}{t === 'Messages' && fresh && <i className="dot" aria-label="new" />}</button>)}</nav>
   </>
 }
 

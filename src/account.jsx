@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { db, run, upload, pay, soft, useDistances } from './lib'
 import Legal from './legal'
-import { tell } from './ui'
+import { tell, ask } from './ui'
 import { Avatar } from './bits'
 
 const form = fn => e => { e.preventDefault(); fn(Object.fromEntries(new FormData(e.target))) }
@@ -55,6 +55,18 @@ export function Profile({ me, priv, reload }) {
     await run(db.rpc('submit_verification', { p_id: id, p_selfie: selfie, p_contact: f.contact.value }))
     reload()
   }
+  const erase = async () => {
+    const word = await ask('This removes your profile, photos, matches and messages for good. Type DELETE to confirm.')
+    if (word?.toUpperCase() !== 'DELETE') return
+    const { error } = await db.rpc('delete_account')
+    if (error) return tell(`We could not delete your account. Email ${import.meta.env.VITE_CONTACT || 'support'} and we will do it.`)
+    for (const bucket of ['photos', 'ids', 'media']) {
+      const { data } = await db.storage.from(bucket).list(me.id)
+      if (data?.length) await db.storage.from(bucket).remove(data.map(f => `${me.id}/${f.name}`))
+    }
+    await tell('Your account is deleted.')
+    db.auth.signOut({ scope: 'local' })
+  }
   const feeOk = new Date(me.creator_paid_until) > new Date()
   return <><div className="cover adire" /><div className="who"><Avatar big p={me} /><h1>{me.name}</h1><span className="chip">{me.verified ? 'Verified' : 'Not verified yet'}</span></div>
     {!me.verified && <div className="box">
@@ -78,5 +90,6 @@ export function Profile({ me, priv, reload }) {
       <button className="go">Save</button></form>
     {!soft && me.is_creator && <div className="box">{feeOk ? <p>Creator listing paid until {new Date(me.creator_paid_until).toDateString()}</p>
       : <button className="go" onClick={() => pay('creator_fee', null, reload)}>Pay monthly creator fee</button>}</div>}
-    <button onClick={() => db.auth.signOut()}>Log out</button></>
+    <button onClick={() => db.auth.signOut()}>Log out</button>
+    <div className="quiet"><button className="danger" onClick={erase}>Delete my account</button></div></>
 }

@@ -5,7 +5,7 @@ const pages = {
     ['Why', 'To confirm you are 18 or older and a real person, to show your profile to other verified members, and to keep people safe.'],
     ['Who sees it', 'Other verified members see your name, age, photo, bio and area. If location is on, they also see roughly how many kilometres away you are, never your position. You can turn it off in Profile. Only you and our admins can see your ID, selfie, date of birth and contact number. We do not sell your data.'],
     ['Where it is kept', 'With our hosting providers, Supabase and Cloudflare, which may store it outside Nigeria.'],
-    ['How long', 'Until you ask us to delete your account. Email us and we will remove your profile, documents and messages within 30 days, unless the law requires us to keep something.'],
+    ['How long', 'Until you delete your account. You can do that in Profile, or email us and we will do it within 30 days. Your profile, documents and messages are removed. Reports other people made about you may be kept for safety.'],
     ['Your rights', 'Under the Nigeria Data Protection Act 2023 you can ask to see, correct or delete your data, withdraw consent, or complain to the Nigeria Data Protection Commission.'],
   ],
   Terms: [

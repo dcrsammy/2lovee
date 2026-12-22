@@ -54,6 +54,7 @@ function from(table) {
 }
 const fail = m => { throw new Error(m) }
 const rpc = {
+  delete_account: () => { T.profiles = T.profiles.filter(p => p.id !== uid); T.private = T.private.filter(p => p.id !== uid); T.matches = T.matches.filter(m => m.a !== uid && m.b !== uid); T.messages = T.messages.filter(m => m.sender !== uid) },
   set_location: a => { T.located = a.p_lat !== null },
   distances: () => T.located ? Object.entries({ [uid]: 0, teni: 3, femi: 6, ife: 1, zainab: 38, ada: 4, funke: 112 }).map(([id, km]) => ({ id, km })) : [],
   signup: a => {
@@ -122,6 +123,8 @@ export const demo = {
   storage: { from: () => ({
     upload: async (path, file) => { files[path] = URL.createObjectURL(file); return { data: {} } },
     getPublicUrl: path => ({ data: { publicUrl: files[path] } }),
+    list: async () => ({ data: [] }),
+    remove: async () => ({}),
     createSignedUrl: async path => ({ data: { signedUrl: files[path] || path } }),
   }) },
   functions: { invoke: async (_, { body }) => { payNow(body); save(); return { data: { demo: true } } } },

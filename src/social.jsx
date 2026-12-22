@@ -61,6 +61,15 @@ export function Safety({ id, done }) {
   return <div className="quiet"><button onClick={report}>Report</button><button className="danger" onClick={block}>Block</button></div>
 }
 
+function Invite() {
+  const share = async () => {
+    const url = location.origin, data = { title: '2lovee', text: 'Join me on 2lovee', url }
+    try { if (navigator.share) return await navigator.share(data); await navigator.clipboard.writeText(url); tell('Link copied. Send it to a friend.') }
+    catch (e) { if (e.name !== 'AbortError') tell(`Send your friend this link: ${url}`) }
+  }
+  return <><b className="end">That's everyone for now</b>New people join all the time, so check back soon.<br /><button className="go invite" onClick={share}>Invite a friend</button></>
+}
+
 export function Discover({ me }) {
   const { km, turnOn } = useDistances(), on = km?.[me.id] !== undefined
   const [list] = useLoad(async () => {
@@ -72,7 +81,7 @@ export function Discover({ me }) {
   const near = list && (on ? [...list].sort((a, b) => (km[a.id] ?? 1e9) - (km[b.id] ?? 1e9)) : list)
   return <><div className="top"><h1>Discover</h1>{on && <span className="chip">Nearest first</span>}</div>
     {km && !on && <div className="ask"><span>See how far people are from you.</span><button className="go" onClick={turnOn}>Turn on location</button></div>}
-    {!near ? <Loading /> : <Deck key={on} items={near} detail={p => [p.area, away(km?.[p.id])].filter(Boolean).join(' · ')} onSwipe={async (p, liked) => {
+    {!near ? <Loading /> : <Deck key={on} empty={<Invite />} items={near} detail={p => [p.area, away(km?.[p.id])].filter(Boolean).join(' · ')} onSwipe={async (p, liked) => {
     const match = await run(db.rpc('swipe', { p_to: p.id, p_kind: 'date', p_liked: liked }))
     if (match) await celebrate(p.name)
   }} />}</>
@@ -97,8 +106,9 @@ export function Chat({ me, column, id, back, person, note, view }) {
   }
   const send = e => { e.preventDefault(); if (text.trim()) post(text.trim()) }
   const starters = column === 'match_id' ? ['Hi, how is your day?', 'What do you do for fun?'] : ['I am on my way', 'Where exactly should we meet?']
+  const tips = column === 'match_id' && !list.some(m => m.sender === me.id)
   return <><div className="chathead"><button onClick={back}>Back</button>{person ? <button className="peek" onClick={view}><Avatar p={person} /><span><b>{person.name}</b><small>{note ? `${note} · ` : ''}View profile</small></span></button> : <b>Task chat</b>}</div>
-    <div className="thread">{list.length === 0 && <div className="starters">{starters.map(t => <button key={t} onClick={() => post(t)}>{t}</button>)}</div>}
+    <div className="thread">{tips && <div className="box safety"><b>Stay safe</b><ul><li>Never send money, airtime or card details.</li><li>Meet in a busy public place and tell a friend where you are.</li><li>Report anyone who pressures you.</li></ul></div>}{list.length === 0 && <div className="starters">{starters.map(t => <button key={t} onClick={() => post(t)}>{t}</button>)}</div>}
       {list.map(m => <div key={m.id} className={'msg' + (m.sender === me.id ? ' mine' : '')}>{m.body}</div>)}<div ref={end} /></div>
     <form className="composer" onSubmit={send}><input aria-label="Message" value={text} onChange={e => setText(e.target.value)} placeholder="Message" maxLength="2000" /><button className="go">Send</button></form></>
 }
