@@ -14,15 +14,28 @@ export async function run(q) {
   if (error) { tell(error.message); throw error }
   return data
 }
-export function useLoad(fn, deps = []) {
-  const [data, set] = useState(null)
-  const reload = useCallback(() => fn().then(set), deps)
+const seen = new Map() // last result per key, shown at once while fresh data loads
+export function useLoad(fn, deps = [], key) {
+  const [data, set] = useState(() => seen.get(key) ?? null)
+  const reload = useCallback(() => fn().then(d => { if (key) seen.set(key, d); set(d) }), deps)
   useEffect(() => { reload() }, [reload])
   return [data, reload]
 }
+// resize on the phone before uploading; keeps the original if the browser cannot
+async function shrink(file, max) {
+  try {
+    const img = await createImageBitmap(file), k = Math.min(1, max / Math.max(img.width, img.height))
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k)
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height)
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82))
+    return blob && blob.size < file.size ? new File([blob], 'photo.jpg', { type: 'image/jpeg' }) : file
+  } catch { return file }
+}
 export async function upload(bucket, uid, file) {
-  if (!file.type.startsWith('image/') || file.size > 5e6) { tell('Use an image under 5 MB'); throw new Error('bad file') }
-  const path = `${uid}/${crypto.randomUUID()}.${file.name.split('.').pop()}`
+  if (!file.type.startsWith('image/') || file.size > 15e6) { tell('Use an image under 15 MB'); throw new Error('bad file') }
+  file = await shrink(file, bucket === 'ids' ? 1600 : 1080) // IDs stay larger so they can be read
+  if (file.size > 5e6) { tell('That picture is too large. Try another one.'); throw new Error('bad file') }
+  const path = `${uid}/${crypto.randomUUID()}.${file.type === 'image/jpeg' ? 'jpg' : file.name.split('.').pop()}`
   await run(db.storage.from(bucket).upload(path, file))
   return path
 }
