@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { db, run, useLoad } from './lib'
+import { db, run, useLoad, useDistances, away } from './lib'
 import { tell, ask, sure, celebrate } from './ui'
 import { Loading, Empty, Avatar, Icon } from './bits'
 
@@ -62,18 +62,23 @@ export function Safety({ id, done }) {
 }
 
 export function Discover({ me }) {
+  const { km, turnOn } = useDistances(), on = km?.[me.id] !== undefined
   const [list] = useLoad(async () => {
     const [seen, all] = await Promise.all([run(db.from('swipes').select('to_id').eq('kind', 'date')), run(db.from('profiles').select().eq('verified', true).limit(200))])
     const skip = new Set([me.id, ...seen.map(s => s.to_id)])
     return all.filter(p => !skip.has(p.id))
   })
-  return <><div className="top"><h1>Discover</h1><span className="chip">Ado Ekiti</span></div>{!list ? <Loading /> : <Deck items={list} onSwipe={async (p, liked) => {
+  // nearest first; people with no location come last
+  const near = list && (on ? [...list].sort((a, b) => (km[a.id] ?? 1e9) - (km[b.id] ?? 1e9)) : list)
+  return <><div className="top"><h1>Discover</h1>{on && <span className="chip">Nearest first</span>}</div>
+    {km && !on && <div className="ask"><span>See how far people are from you.</span><button className="go" onClick={turnOn}>Turn on location</button></div>}
+    {!near ? <Loading /> : <Deck key={on} items={near} detail={p => [p.area, away(km?.[p.id])].filter(Boolean).join(' · ')} onSwipe={async (p, liked) => {
     const match = await run(db.rpc('swipe', { p_to: p.id, p_kind: 'date', p_liked: liked }))
     if (match) await celebrate(p.name)
   }} />}</>
 }
 
-export function Chat({ me, column, id, back, person }) {
+export function Chat({ me, column, id, back, person, note }) {
   const [list, setList] = useState([]), [text, setText] = useState('')
   const fetchAll = () => db.from('messages').select().eq(column, id).order('id').then(r => r.data && setList(r.data))
   const end = useRef(null)
@@ -91,23 +96,23 @@ export function Chat({ me, column, id, back, person }) {
     catch { setList(l => l.filter(m => m !== temp)); setText(body) }
   }
   const send = e => { e.preventDefault(); if (text.trim()) post(text.trim()) }
-  const starters = column === 'match_id' ? ['Hi, how is your day?', 'What do you do for fun in Ado?'] : ['I am on my way', 'Where exactly should we meet?']
-  return <><div className="chathead"><button onClick={back}>Back</button>{person ? <><Avatar p={person} /><b>{person.name}</b></> : <b>Task chat</b>}</div>
+  const starters = column === 'match_id' ? ['Hi, how is your day?', 'What do you do for fun?'] : ['I am on my way', 'Where exactly should we meet?']
+  return <><div className="chathead"><button onClick={back}>Back</button>{person ? <><Avatar p={person} /><span><b>{person.name}</b>{note && <small>{note}</small>}</span></> : <b>Task chat</b>}</div>
     <div className="thread">{list.length === 0 && <div className="starters">{starters.map(t => <button key={t} onClick={() => post(t)}>{t}</button>)}</div>}
       {list.map(m => <div key={m.id} className={'msg' + (m.sender === me.id ? ' mine' : '')}>{m.body}</div>)}<div ref={end} /></div>
     <form className="composer" onSubmit={send}><input aria-label="Message" value={text} onChange={e => setText(e.target.value)} placeholder="Message" maxLength="2000" /><button className="go">Send</button></form></>
 }
 
 export function Messages({ me }) {
-  const [open, setOpen] = useState(null)
+  const [open, setOpen] = useState(null), { km } = useDistances()
   const [list, reload] = useLoad(async () => {
     const m = await run(db.from('matches').select())
     const ids = m.map(x => x.a === me.id ? x.b : x.a)
     const [people, msgs] = m.length ? await Promise.all([run(db.from('profiles').select('id,name,photo_url').in('id', ids)), run(db.from('messages').select().in('match_id', m.map(x => x.id)).order('id'))]) : [[], []]
     return m.map(x => ({ id: x.id, person: people.find(p => p.id === (x.a === me.id ? x.b : x.a)), last: msgs.filter(y => y.match_id === x.id).at(-1) })).filter(x => x.person)
   }, [open], 'messages:' + me.id)
-  if (open) return <><Chat me={me} column="match_id" id={open.id} person={open.person} back={() => setOpen(null)} />
+  if (open) return <><Chat me={me} column="match_id" id={open.id} person={open.person} note={away(km?.[open.person.id])} back={() => setOpen(null)} />
     <Safety id={open.person.id} done={() => { setOpen(null); reload() }} /></>
   return <><h1>Messages</h1>{!list && <Loading />}{list?.length === 0 && <Empty><p>No matches yet. Keep swiping in Discover.</p></Empty>}
-    {list?.map(x => <button key={x.id} className="box person" onClick={() => setOpen(x)}><Avatar p={x.person} /><span className="grow"><b>{x.person.name}</b><small>{x.last ? x.last.body : 'New match. Say hello.'}</small></span></button>)}</>
+    {list?.map(x => <button key={x.id} className="box person" onClick={() => setOpen(x)}><Avatar p={x.person} /><span className="grow"><b>{x.person.name}</b>{km?.[x.person.id] != null && <em>{away(km[x.person.id])}</em>}<small>{x.last ? x.last.body : 'New match. Say hello.'}</small></span></button>)}</>
 }

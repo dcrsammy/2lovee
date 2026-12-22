@@ -29,4 +29,4 @@ React + Vite web app (installable), Supabase backend, Paystack payments.
 `test/stub.sql`, then `supabase/schema.sql`, then `test/rls.sql`, on an empty local Postgres 16.
 
 ## Soft launch
-Run `supabase/schema.sql`, then `supabase/launch-lock.sql`. Set `VITE_CONTACT` in `.env`. Creators and Concierge show "Coming soon" unless `VITE_ALL=1`.
+Run `supabase/schema.sql`, then `supabase/launch-lock.sql`, then `supabase/location.sql`. Set `VITE_CONTACT` in `.env`. Creators and Concierge show "Coming soon" unless `VITE_ALL=1`.

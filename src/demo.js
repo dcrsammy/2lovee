@@ -54,6 +54,8 @@ function from(table) {
 }
 const fail = m => { throw new Error(m) }
 const rpc = {
+  set_location: a => { T.located = a.p_lat !== null },
+  distances: () => T.located ? Object.entries({ [uid]: 0, teni: 3, femi: 6, ife: 1, zainab: 38, ada: 4, funke: 112 }).map(([id, km]) => ({ id, km })) : [],
   signup: a => {
     const age = Math.floor((Date.now() - new Date(a.p_dob)) / (365.25 * day))
     if (!(age >= 18)) fail('You must be 18 or older')

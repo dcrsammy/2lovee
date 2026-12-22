@@ -46,3 +46,29 @@ export async function pay(kind, target, after) {
   location.href = data.url
 }
 export const naira = n => '₦' + Number(n).toLocaleString('en-NG')
+
+// distance: the server only ever tells us whole kilometres between people
+export const away = km => km == null ? '' : km <= 2 ? 'Less than 2 km away' : `About ${km} km away`
+export const locate = () => new Promise(done => {
+  if (isDemo) return db.rpc('set_location', { p_lat: 7.62, p_lng: 5.22 }).then(() => done(true))
+  if (!navigator.geolocation) return done(false)
+  navigator.geolocation.getCurrentPosition(
+    p => db.rpc('set_location', { p_lat: p.coords.latitude, p_lng: p.coords.longitude }).then(r => done(!r.error)),
+    () => done(false), { timeout: 10000, maximumAge: 600000 })
+})
+// null until known, and stays null if location is not set up on the server
+export function useDistances() {
+  const [km, set] = useState(null)
+  const reload = useCallback(async () => {
+    const r = await db.rpc('distances')
+    const map = r.error ? null : Object.fromEntries((r.data || []).map(x => [x.id, x.km]))
+    set(map); return map
+  }, [])
+  useEffect(() => { reload() }, [reload])
+  const turnOn = async () => {
+    if (!await locate()) return tell('We could not get your location. Allow it for this site in your browser settings, then try again.')
+    await reload()
+  }
+  const turnOff = async () => { await run(db.rpc('set_location', { p_lat: null, p_lng: null })); await reload() }
+  return { km, turnOn, turnOff }
+}

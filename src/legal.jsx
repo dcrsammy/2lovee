@@ -1,9 +1,9 @@
 const contact = import.meta.env.VITE_CONTACT || '[contact email]'
 const pages = {
   Privacy: [
-    ['What we collect', 'Your email, name, date of birth, photo and bio, a government ID photo, a selfie, a trusted contact number, your likes, matches, messages, reports and blocks.'],
+    ['What we collect', 'Your email, name, date of birth, photo and bio, a government ID photo, a selfie, a trusted contact number, your likes, matches, messages, reports and blocks, and, if you turn it on, your approximate location (to about 1 km).'],
     ['Why', 'To confirm you are 18 or older and a real person, to show your profile to other verified members, and to keep people safe.'],
-    ['Who sees it', 'Other verified members see your name, age, photo, bio and area. Only you and our admins can see your ID, selfie, date of birth and contact number. We do not sell your data.'],
+    ['Who sees it', 'Other verified members see your name, age, photo, bio and area. If location is on, they also see roughly how many kilometres away you are, never your position. You can turn it off in Profile. Only you and our admins can see your ID, selfie, date of birth and contact number. We do not sell your data.'],
     ['Where it is kept', 'With our hosting providers, Supabase and Cloudflare, which may store it outside Nigeria.'],
     ['How long', 'Until you ask us to delete your account. Email us and we will remove your profile, documents and messages within 30 days, unless the law requires us to keep something.'],
     ['Your rights', 'Under the Nigeria Data Protection Act 2023 you can ask to see, correct or delete your data, withdraw consent, or complain to the Nigeria Data Protection Commission.'],

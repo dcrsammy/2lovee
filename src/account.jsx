@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { db, run, upload, pay, soft } from './lib'
+import { db, run, upload, pay, soft, useDistances } from './lib'
 import Legal from './legal'
 import { tell } from './ui'
 import { Avatar } from './bits'
@@ -13,7 +13,7 @@ export function Auth() {
     if (isNew && !r.session) tell('Check your email to confirm your account.')
   })
   if (legal) return <Legal name={legal} back={() => setLegal(null)} />
-  return <main><div className="welcome"><strong>2lovee</strong><h1>Meet someone real in Ado Ekiti.</h1><p>Every member is checked before they can like or message.</p></div>
+  return <main><div className="welcome"><strong>2lovee</strong><h1>Meet someone real, near you.</h1><p>Every member is checked before they can like or message.</p></div>
     <form onSubmit={go}>
       <input name="email" type="email" placeholder="Email" required />
       <input name="password" type="password" placeholder="Password (8+ characters)" minLength="8" required />
@@ -38,6 +38,7 @@ export function Onboard({ done }) {
 }
 
 export function Profile({ me, priv, reload }) {
+  const { km, turnOn, turnOff } = useDistances(), sharing = km?.[me.id] !== undefined
   const save = form(async f => {
     await run(db.from('profiles').update({ name: f.name, bio: f.bio, area: f.area, category: f.category, price: +f.price }).eq('id', me.id))
     tell('Saved'); reload()
@@ -65,11 +66,13 @@ export function Profile({ me, priv, reload }) {
         <label><input type="checkbox" required />I agree to my ID and selfie being stored and checked, as the privacy policy describes</label>
         <button className="go">Send for review</button></form>}
     </div>}
+    {km && <div className="box"><b>Location {sharing ? 'is on' : 'is off'}</b><p className="soft">People only see how far away you are, never where you are.</p>
+      <button className={sharing ? '' : 'go'} onClick={sharing ? turnOff : turnOn}>{sharing ? 'Turn off' : 'Turn on'}</button></div>}
     <form onSubmit={save} className="box">
       <label>Photo<input type="file" accept="image/*" onChange={photo} /></label>
       <input name="name" defaultValue={me.name} required />
       <textarea name="bio" defaultValue={me.bio} placeholder="Bio" maxLength="300" />
-      <input name="area" defaultValue={me.area} placeholder="Area in Ado Ekiti" />
+      <input name="area" defaultValue={me.area} placeholder="Your town or area, e.g. Ikole" />
       <div hidden={soft}><input name="category" defaultValue={me.category} placeholder="Creator category, e.g. fashion" />
       <label>Creator monthly price (₦)<input name="price" type="number" min="100" defaultValue={me.price} /></label></div>
       <button className="go">Save</button></form>

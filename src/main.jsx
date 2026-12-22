@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
-import { db, useLoad, isDemo, soft } from './lib'
+import { db, useLoad, isDemo, soft, locate } from './lib'
 import { switchUser, reset } from './demo'
 import { Auth, Onboard, Profile } from './account'
 import { Discover, Messages } from './social'
@@ -27,6 +27,11 @@ function Home({ uid }) {
     return { p: p.data, s: s.data }
   }, [uid])
   const [tab, setTab] = useState('Discover')
+  // if location is on and already allowed, refresh it when the app opens
+  useEffect(() => {
+    Promise.all([db.rpc('distances'), navigator.permissions?.query({ name: 'geolocation' })])
+      .then(([r, p]) => { if (p?.state === 'granted' && r.data?.some(x => x.id === uid)) locate() }).catch(() => {})
+  }, [uid])
   if (!me) return <main><Loading /></main>
   if (!me.p) return <Onboard done={reload} />
   const { p, s } = me
