@@ -1,13 +1,6 @@
 // A stand-in backend that lives in the browser, so the whole app can be tried without a server.
-import { portrait as face, art } from './portrait'
-const look = (bg, ring, skin, top, style, hair = '#17100d') => face({ bg, ring, skin, top, style, hair })
-const faces = {
-  me: look('#3b4a7a', '#f2ac0c', '#8a5636', '#eef0fa', 'short'), teni: look('#c2503a', '#ffd9a0', '#8d5524', '#1f2a6b', 'braids'), femi: look('#1f5c52', '#f2ac0c', '#6f4228', '#e8e2d0', 'short'),
-  ife: look('#27338f', '#f2ac0c', '#a0673f', '#e8553e', 'bun'), zainab: look('#7a2e5c', '#ffc857', '#7d4a2b', '#f2ac0c', 'wrap'), ada: look('#b97a12', '#fff1c9', '#5f3822', '#27338f', 'afro'),
-  funke: look('#14665f', '#c8f0e4', '#94603b', '#f4f1ff', 'braids'), admin: look('#333a55', '#9aa4ff', '#7a4a2e', '#20243f', 'short'),
-}
 const day = 864e5, iso = n => new Date(Date.now() + n * day).toISOString()
-const person = (id, name, age, extra = {}) => ({ id, name, age, photo_url: faces[id], tags: [], bio: 'Sample profile.', area: 'Ado Ekiti', verified: true, price: 1500, category: '', ...extra })
+const person = (id, name, age, extra = {}) => ({ id, name, age, tags: [], bio: 'Sample profile.', area: 'Ado Ekiti', verified: true, price: 1500, category: '', ...extra })
 const seed = () => ({
   profiles: [person('me', 'You', 25), person('teni', 'Teni', 24, { area: 'Adebayo', bio: 'Jollof and Afrobeats.', tags: ['Afrobeats', 'Food', 'Dancing'] }), person('femi', 'Femi', 27, { area: 'Basiri', bio: 'Photographer.', tags: ['Photography', 'Football'] }), person('ife', 'Ife', 23, { area: 'Iworoko Road', bio: 'Final year student.', tags: ['Books', 'Fashion'] }),
     person('zainab', 'Zainab', 26, { is_creator: true, category: 'Fashion', bio: 'Ankara styling and thrift finds.', price: 2000, creator_paid_until: iso(20), subaccount: 'ACCT_demo' }),
@@ -15,10 +8,10 @@ const seed = () => ({
     person('admin', 'Admin', 30, { is_admin: true })],
   private: [{ id: 'me', status: 'approved' }, { id: 'ada', status: 'approved' }, { id: 'zainab', status: 'approved' }, { id: 'admin', status: 'approved' }],
   swipes: [{ from_id: 'teni', to_id: 'me', kind: 'date', liked: true }], matches: [], blocks: [], messages: [], subscriptions: [], reviews: [], reports: [], panics: [], payments: [],
-  posts: [{ id: 1, creator: 'zainab', body: 'New ankara looks this week.', media_path: art('#27338f', '#f2ac0c', '#eef0fa') }, { id: 0, creator: 'zainab', body: 'How I tie a gele in five minutes.', media_path: art('#7a2e5c', '#ffc857', '#e8553e') }],
+  posts: [{ id: 1, creator: 'zainab', body: 'New ankara looks this week.' }, { id: 0, creator: 'zainab', body: 'How I tie a gele in five minutes.' }],
   tasks: [{ id: 2, member: 'femi', title: 'Buy foodstuff at Bisi market', place: 'Bisi market', at: iso(1), budget: 3000, status: 'open' }],
 })
-const KEY = 'ado-demo-v2'
+const KEY = '2lovee-demo-v3'
 let T; try { T = JSON.parse(localStorage.getItem(KEY)) } catch {}
 T ||= seed()
 let uid = 'me', listeners = [], channels = [], files = {}, n = Date.now()

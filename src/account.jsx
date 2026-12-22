@@ -3,8 +3,6 @@ import { db, run, upload, pay, soft } from './lib'
 import Legal from './legal'
 import { tell } from './ui'
 import { Avatar } from './bits'
-import { portrait } from './portrait'
-const hello = [['#c2503a', '#ffd9a0', '#8d5524', '#1f2a6b', 'braids'], ['#1f5c52', '#f2ac0c', '#6f4228', '#e8e2d0', 'short'], ['#7a2e5c', '#ffc857', '#7d4a2b', '#f2ac0c', 'wrap']].map(([bg, ring, skin, top, style]) => portrait({ bg, ring, skin, top, style, hair: '#17100d' }))
 
 const form = fn => e => { e.preventDefault(); fn(Object.fromEntries(new FormData(e.target))) }
 
@@ -15,7 +13,7 @@ export function Auth() {
     if (isNew && !r.session) tell('Check your email to confirm your account.')
   })
   if (legal) return <Legal name={legal} back={() => setLegal(null)} />
-  return <main><div className="welcome" aria-hidden="true">{hello.map(src => <div key={src} style={{ backgroundImage: `url("${src}")` }} />)}</div><h1>2lovee</h1><p className="soft">Meet verified people in Ado Ekiti.</p>
+  return <main><div className="welcome"><strong>2lovee</strong><h1>Meet someone real in Ado Ekiti.</h1><p>Every member is checked before they can like or message.</p></div>
     <form onSubmit={go}>
       <input name="email" type="email" placeholder="Email" required />
       <input name="password" type="password" placeholder="Password (8+ characters)" minLength="8" required />
