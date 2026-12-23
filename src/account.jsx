@@ -42,22 +42,30 @@ export function NewPassword({ done }) {
 
 const Gender = () => <label>I am<select name="gender" required defaultValue=""><option value="" disabled>Choose one</option><option value="woman">A woman</option><option value="man">A man</option></select></label>
 
+const Seek = ({ value = '' }) => <label>Show me<select name="seek" required defaultValue={value}><option value="" disabled>Choose one</option><option value="women">Women</option><option value="men">Men</option><option value="both">Both</option></select><small>Not shown on your profile. You only appear to people whose choice matches yours.</small></label>
+
 // for people who joined before we asked
 export function ChooseGender({ done }) {
-  const go = form(async f => { await run(db.rpc('set_gender', { p_gender: f.gender })); done() })
-  return <main><h1>One more thing</h1><p>Women are shown men, and men are shown women.</p><form onSubmit={go}><Gender /><button className="go">Continue</button></form></main>
+  const go = form(async f => {
+    await run(db.rpc('set_gender', { p_gender: f.gender }))
+    await run(db.rpc('set_prefs', { p_seek: f.seek, p_min: 18, p_max: 99 }))
+    done()
+  })
+  return <main><h1>One more thing</h1><form onSubmit={go}><Gender /><Seek /><button className="go">Continue</button></form></main>
 }
 
 export function Onboard({ done }) {
   const go = form(async f => {
     await run(db.rpc('signup', { p_name: f.name, p_dob: f.dob, p_creator: !!f.creator, p_concierge: !!f.concierge }))
     await run(db.rpc('set_gender', { p_gender: f.gender }))
+    await run(db.rpc('set_prefs', { p_seek: f.seek, p_min: 18, p_max: 99 }))
     done()
   })
   return <main><h1>About you</h1><form onSubmit={go}>
     <input name="name" placeholder="Display name" maxLength="40" required />
     <label>Date of birth (18+ only)<input name="dob" type="date" required /></label>
     <Gender />
+    <Seek />
     {!soft && <><label><input type="checkbox" name="creator" />I want to be a creator</label>
     <label><input type="checkbox" name="concierge" />I want to work as a concierge</label></>}
     <label><input type="checkbox" required />I am 18 or older and accept the terms and privacy policy</label>
@@ -71,7 +79,7 @@ export function Profile({ me, priv, reload }) {
     tell('Saved'); reload()
   })
   const ages = form(async f => {
-    await run(db.rpc('set_ages', { p_min: +f.min, p_max: +f.max }))
+    await run(db.rpc('set_prefs', { p_seek: f.seek, p_min: +f.min, p_max: +f.max }))
     tell('Saved'); reload()
   })
   const erase = async () => {
@@ -90,9 +98,9 @@ export function Profile({ me, priv, reload }) {
   return <><div className="cover adire" /><div className="who"><Avatar big p={me} /><h1>{me.name}</h1><span className="chip">{me.verified ? 'Verified' : 'Not verified yet'}</span></div>
     <Photos me={me} changed={reload} />
     {!me.verified && <Selfie me={me} priv={priv} reload={reload} />}
-    <form onSubmit={ages} className="box"><b>Who you see</b><p className="soft">{me.gender === 'woman' ? 'Men' : 'Women'} between these ages.</p>
+    <form onSubmit={ages} className="box"><b>Who you see</b><Seek value={priv.seek ?? (me.gender === 'woman' ? 'men' : 'women')} />
       <div className="pair"><label>From<input name="min" type="number" min="18" max="99" defaultValue={priv.age_min ?? 18} required /></label><label>To<input name="max" type="number" min="18" max="99" defaultValue={priv.age_max ?? 99} required /></label></div>
-      <button className="go">Save ages</button></form>
+      <button className="go">Save</button></form>
     {km && <div className="box"><b>Location {sharing ? 'is on' : 'is off'}</b><p className="soft">People only see how far away you are, never where you are.</p>
       <button className={sharing ? '' : 'go'} onClick={sharing ? turnOff : turnOn}>{sharing ? 'Turn off' : 'Turn on'}</button></div>}
     <form onSubmit={save} className="box">

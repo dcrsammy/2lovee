@@ -56,8 +56,8 @@ function from(table) {
 const fail = m => { throw new Error(m) }
 const rpc = {
   set_gender: a => { me().gender = a.p_gender },
-  set_ages: a => Object.assign(find('private', r => r.id === uid), { age_min: a.p_min, age_max: a.p_max }),
-  feed: () => { const s = find('private', r => r.id === uid) || {}; return T.profiles.filter(p => p.id !== uid && p.verified && !p.suspended && p.gender !== me().gender && p.age >= (s.age_min ?? 18) && p.age <= (s.age_max ?? 99) && !blocked(p.id) && !T.swipes.some(w => w.from_id === uid && w.to_id === p.id && w.kind === 'date')) },
+  set_prefs: a => { Object.assign(find('private', r => r.id === uid), { seek: a.p_seek, age_min: a.p_min, age_max: a.p_max }) },
+  feed: () => { const s = find('private', r => r.id === uid) || {}; return T.profiles.filter(p => p.id !== uid && p.verified && !p.suspended && (s.seek === 'both' || p.gender === (s.seek ? { men: 'man', women: 'woman' }[s.seek] : me().gender === 'man' ? 'woman' : 'man')) && p.age >= (s.age_min ?? 18) && p.age <= (s.age_max ?? 99) && !blocked(p.id) && !T.swipes.some(w => w.from_id === uid && w.to_id === p.id && w.kind === 'date')) },
   add_photo: a => { T.photos.push({ id: ++n, user_id: uid, path: a.p_path, url: a.p_url }); me().photo_url ||= a.p_url },
   main_photo: a => { me().photo_url = find('photos', x => x.id === a.p_id).url },
   remove_photo: a => { const ph = find('photos', x => x.id === a.p_id), who = find('profiles', p => p.id === ph.user_id); T.photos = T.photos.filter(x => x !== ph); if (who.photo_url === ph.url) who.photo_url = T.photos.find(x => x.user_id === who.id)?.url ?? null; return ph.path },

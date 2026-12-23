@@ -123,7 +123,7 @@ export function Chat({ me, column, id, back, person, note, view }) {
   const starters = column === 'match_id' ? ['Hi, how is your day?', 'What do you do for fun?'] : ['I am on my way', 'Where exactly should we meet?']
   const tips = column === 'match_id' && !list.some(m => m.sender === me.id)
   return <><div className="chathead"><button onClick={back}>Back</button>{person ? <button className="peek" onClick={view}><Avatar p={person} /><span><b>{person.name}</b><small>{note ? `${note} · ` : ''}View profile</small></span></button> : <b>Task chat</b>}</div>
-    <div className="thread">{tips && <div className="box safety"><b>Stay safe</b><ul><li>Never send money, airtime or card details.</li><li>Meet in a busy public place and tell a friend where you are.</li><li>Report anyone who pressures you.</li></ul></div>}{list.length === 0 && <div className="starters">{starters.map(t => <button key={t} onClick={() => post(t)}>{t}</button>)}</div>}
+    <div className="thread">{tips && <div className="box safety"><b>Stay safe</b><ul><li>Never send money, airtime or card details.</li><li>Meet in a busy public place and tell a friend where you are.</li><li>Some people use dating apps to set others up. Never send private pictures.</li><li>Report anyone who pressures you.</li></ul></div>}{list.length === 0 && <div className="starters">{starters.map(t => <button key={t} onClick={() => post(t)}>{t}</button>)}</div>}
       {list.map(m => <div key={m.id} className={'msg' + (m.sender === me.id ? ' mine' : '')}>{m.body}</div>)}<div ref={end} /></div>
     <form className="composer" onSubmit={send}><input aria-label="Message" value={text} onChange={e => setText(e.target.value)} placeholder="Message" maxLength="2000" /><button className="go">Send</button></form></>
 }
