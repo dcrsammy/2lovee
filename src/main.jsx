@@ -1,8 +1,8 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
-import { db, useLoad, isDemo, soft, locate } from './lib'
+import { db, useLoad, isDemo, soft, locate, recovering } from './lib'
 import { switchUser, reset } from './demo'
-import { Auth, Onboard, Profile } from './account'
+import { Auth, Onboard, Profile, ChooseGender, NewPassword } from './account'
 import { Discover, Messages } from './social'
 import { Creators, Concierge } from './market'
 import Admin from './admin'
@@ -10,12 +10,13 @@ import { Icon, Loading, Empty } from './bits'
 import './style.css'
 
 function App() {
-  const [session, setSession] = useState()
+  const [session, setSession] = useState(), [reset, setReset] = useState(recovering)
   useEffect(() => {
     db.auth.getSession().then(r => setSession(r.data.session))
-    return db.auth.onAuthStateChange((_, s) => setSession(s)).data.subscription.unsubscribe
+    return db.auth.onAuthStateChange((e, s) => { if (e === 'PASSWORD_RECOVERY') setReset(true); setSession(s) }).data.subscription.unsubscribe
   }, [])
   if (session === undefined) return <main><Loading /></main>
+  if (session && reset) return <NewPassword done={() => setReset(false)} />
   return session ? <Home key={session.user.id} uid={session.user.id} /> : <Auth />
 }
 
@@ -58,6 +59,7 @@ function Home({ uid }) {
   if (!me.p) return <Onboard done={reload} />
   const { p, s } = me
   if (p.suspended) return <main><h1>Account suspended</h1><p>Contact support.</p></main>
+  if (!p.gender) return <ChooseGender done={reload} />
   const tabs = ['Discover', 'Creators', 'Concierge', 'Messages', 'Profile', ...(p.is_admin ? ['Admin'] : [])]
   const locked = !p.verified && !['Profile', 'Admin'].includes(tab) && !(soft && ['Creators', 'Concierge'].includes(tab))
   const closed = soft && ['Creators', 'Concierge'].includes(tab)

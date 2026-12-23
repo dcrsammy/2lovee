@@ -3,12 +3,24 @@ import { db, run, useLoad, useDistances, away } from './lib'
 import { tell, ask, sure, celebrate } from './ui'
 import { Loading, Empty, Avatar, Icon } from './bits'
 
+// every photo a person has, main one first
+function usePhotos(p) {
+  const [got, set] = useState({})
+  useEffect(() => {
+    if (p) db.from('photos').select('url').eq('user_id', p.id).order('id').then(r => set({ id: p.id, urls: (r.data || []).map(x => x.url) }))
+  }, [p?.id])
+  const rest = got.id === p?.id ? got.urls : []
+  return p?.photo_url ? [p.photo_url, ...rest.filter(u => u !== p.photo_url)] : rest
+}
+
 // one swipe card used by every section
 export function Deck({ items, onSwipe, no = 'Pass', yes = 'Like', detail, empty = "You've seen everyone for now." }) {
   const [i, setI] = useState(0), [open, setOpen] = useState(false)
   const start = useRef(null), busy = useRef(false), card = useRef(null)
   const p = items[i]
+  const urls = usePhotos(p), [n, setN] = useState(0)
   useEffect(() => { const url = items[i + 1]?.photo_url; if (url) new Image().src = url }, [i, items])
+  useEffect(() => setN(0), [p?.id])
   if (!p) return <Empty><p>{empty}</p></Empty>
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches
   const stamps = d => {
@@ -33,11 +45,12 @@ export function Deck({ items, onSwipe, no = 'Pass', yes = 'Like', detail, empty 
       if (await onSwipe(p, liked) === false) setI(i)
     } catch { setI(i) } finally { busy.current = false }
   }
-  return <><div className="deck"><div key={p.id} ref={card} className="card adire" style={p.photo_url ? { backgroundImage: `url("${p.photo_url}")` } : {}}
+  return <><div className="deck"><div key={p.id} ref={card} className="card adire" style={urls[n] ? { backgroundImage: `url("${urls[n]}")` } : {}}
     onPointerDown={e => { start.current = e.clientX; e.currentTarget.style.transition = 'none'; e.currentTarget.setPointerCapture(e.pointerId) }}
     onPointerMove={e => { if (start.current === null) return; const d = e.clientX - start.current; e.currentTarget.style.transform = `translateX(${d}px) rotate(${d / 22}deg)`; stamps(d) }}
-    onPointerUp={e => { if (start.current === null) return; const d = e.clientX - start.current; start.current = null; if (Math.abs(d) > 90) act(d > 0); else { reset(); if (Math.abs(d) < 5) setOpen(!open) } }}
+    onPointerUp={e => { if (start.current === null) return; const d = e.clientX - start.current; start.current = null; if (Math.abs(d) > 90) act(d > 0); else { reset(); if (Math.abs(d) < 5) { if (urls.length > 1) { const box = e.currentTarget.getBoundingClientRect(); setN((n + (e.clientX - box.left < box.width / 2 ? urls.length - 1 : 1)) % urls.length) } else setOpen(!open) } } }}
     onPointerCancel={reset}>
+    {urls.length > 1 && <div className="bars" aria-hidden="true">{urls.map((u, k) => <i key={u} className={k === n ? 'on' : ''} />)}</div>}
     {!p.photo_url && <div className="letter" aria-hidden="true">{p.name[0]}</div>}
     <span className="stamp yes" aria-hidden="true">{yes}</span><span className="stamp no" aria-hidden="true">{no}</span>
     <div className="shade"><b>{p.name}, {p.age}<span className="tick" title="Verified">✓</span></b><p>{detail ? detail(p) : p.area}</p>{open && <p>{p.bio}</p>}{p.tags?.length > 0 && <div className="chips">{p.tags.map(t => <span key={t}>{t}</span>)}</div>}</div>
@@ -46,7 +59,11 @@ export function Deck({ items, onSwipe, no = 'Pass', yes = 'Like', detail, empty 
   <Safety id={p.id} done={() => setI(i + 1)} /></>
 }
 
-export function Safety({ id, done }) {
+export function Safety({ id, done, match }) {
+  const unmatch = async () => {
+    if (!await sure('Unmatch? The chat disappears for both of you.')) return
+    await run(db.rpc('unmatch', { p_match: match })); done?.()
+  }
   const report = async () => {
     const reason = await ask('What is wrong?')
     if (!reason) return
@@ -58,7 +75,7 @@ export function Safety({ id, done }) {
     const { data } = await db.auth.getUser()
     await run(db.from('blocks').insert({ blocker: data.user.id, blocked: id })); done?.()
   }
-  return <div className="quiet"><button onClick={report}>Report</button><button className="danger" onClick={block}>Block</button></div>
+  return <div className="quiet">{match && <button onClick={unmatch}>Unmatch</button>}<button onClick={report}>Report</button><button className="danger" onClick={block}>Block</button></div>
 }
 
 function Invite() {
@@ -73,9 +90,7 @@ function Invite() {
 export function Discover({ me }) {
   const { km, turnOn } = useDistances(), on = km?.[me.id] !== undefined
   const [list] = useLoad(async () => {
-    const [seen, all] = await Promise.all([run(db.from('swipes').select('to_id').eq('kind', 'date')), run(db.from('profiles').select().eq('verified', true).limit(200))])
-    const skip = new Set([me.id, ...seen.map(s => s.to_id)])
-    return all.filter(p => !skip.has(p.id))
+    return run(db.rpc('feed'))
   })
   // nearest first; people with no location come last
   const near = list && (on ? [...list].sort((a, b) => (km[a.id] ?? 1e9) - (km[b.id] ?? 1e9)) : list)
@@ -114,10 +129,12 @@ export function Chat({ me, column, id, back, person, note, view }) {
 }
 
 function Person({ p, km, back }) {
+  const [first, ...more] = usePhotos(p)
   return <><div className="chathead"><button onClick={back}>Back to chat</button></div>
-    <div className="portrait adire" style={p.photo_url ? { backgroundImage: `url("${p.photo_url}")` } : {}} role="img" aria-label={`Photo of ${p.name}`}>{!p.photo_url && <span>{p.name[0]}</span>}</div>
+    <div className="portrait adire" style={first ? { backgroundImage: `url("${first}")` } : {}} role="img" aria-label={`Photo of ${p.name}`}>{!first && <span>{p.name[0]}</span>}</div>
     <h1>{p.name}, {p.age}</h1><p className="soft">{[p.area, away(km)].filter(Boolean).join(' · ')}</p>
-    <p className="bio">{p.bio || `${p.name} has not written a bio yet.`}</p></>
+    <p className="bio">{p.bio || `${p.name} has not written a bio yet.`}</p>
+    {more.map(u => <img key={u} className="more" src={u} alt={`Another photo of ${p.name}`} loading="lazy" />)}</>
 }
 
 export function Messages({ me }) {
@@ -129,9 +146,9 @@ export function Messages({ me }) {
     return m.map(x => ({ id: x.id, person: people.find(p => p.id === (x.a === me.id ? x.b : x.a)), last: msgs.filter(y => y.match_id === x.id).at(-1) })).filter(x => x.person)
   }, [open], 'messages:' + me.id)
   if (open && viewing) return <><Person p={open.person} km={km?.[open.person.id]} back={() => setViewing(false)} />
-    <Safety id={open.person.id} done={() => { setViewing(false); setOpen(null); reload() }} /></>
+    <Safety id={open.person.id} match={open.id} done={() => { setViewing(false); setOpen(null); reload() }} /></>
   if (open) return <><Chat view={() => setViewing(true)} me={me} column="match_id" id={open.id} person={open.person} note={away(km?.[open.person.id])} back={() => setOpen(null)} />
-    <Safety id={open.person.id} done={() => { setOpen(null); reload() }} /></>
+    <Safety id={open.person.id} match={open.id} done={() => { setOpen(null); reload() }} /></>
   return <><h1>Messages</h1>{!list && <Loading />}{list?.length === 0 && <Empty><p>No matches yet. Keep swiping in Discover.</p></Empty>}
     {list?.map(x => <button key={x.id} className="box person" onClick={() => setOpen(x)}><Avatar p={x.person} /><span className="grow"><b>{x.person.name}</b>{km?.[x.person.id] != null && <em>{away(km[x.person.id])}</em>}<small>{x.last ? x.last.body : 'New match. Say hello.'}</small></span></button>)}</>
 }

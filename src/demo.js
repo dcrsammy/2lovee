@@ -1,6 +1,6 @@
 // A stand-in backend that lives in the browser, so the whole app can be tried without a server.
 const day = 864e5, iso = n => new Date(Date.now() + n * day).toISOString()
-const person = (id, name, age, extra = {}) => ({ id, name, age, tags: [], bio: 'Sample profile.', area: 'Ado Ekiti', verified: true, price: 1500, category: '', ...extra })
+const person = (id, name, age, extra = {}) => ({ id, name, age, tags: [], bio: 'Sample profile.', area: 'Ado Ekiti', verified: true, gender: ['me', 'femi', 'admin'].includes(id) ? 'man' : 'woman', price: 1500, category: '', ...extra })
 const seed = () => ({
   profiles: [person('me', 'You', 25), person('teni', 'Teni', 24, { area: 'Adebayo', bio: 'Jollof and Afrobeats.', tags: ['Afrobeats', 'Food', 'Dancing'] }), person('femi', 'Femi', 27, { area: 'Basiri', bio: 'Photographer.', tags: ['Photography', 'Football'] }), person('ife', 'Ife', 23, { area: 'Iworoko Road', bio: 'Final year student.', tags: ['Books', 'Fashion'] }),
     person('zainab', 'Zainab', 26, { is_creator: true, category: 'Fashion', bio: 'Ankara styling and thrift finds.', price: 2000, creator_paid_until: iso(20), subaccount: 'ACCT_demo' }),
@@ -8,10 +8,11 @@ const seed = () => ({
     person('admin', 'Admin', 30, { is_admin: true })],
   private: [{ id: 'me', status: 'approved' }, { id: 'ada', status: 'approved' }, { id: 'zainab', status: 'approved' }, { id: 'admin', status: 'approved' }],
   swipes: [{ from_id: 'teni', to_id: 'me', kind: 'date', liked: true }], matches: [], blocks: [], messages: [], subscriptions: [], reviews: [], reports: [], panics: [], payments: [],
+  photos: [],
   posts: [{ id: 1, creator: 'zainab', body: 'New ankara looks this week.' }, { id: 0, creator: 'zainab', body: 'How I tie a gele in five minutes.' }],
   tasks: [{ id: 2, member: 'femi', title: 'Buy foodstuff at Bisi market', place: 'Bisi market', at: iso(1), budget: 3000, status: 'open' }],
 })
-const KEY = '2lovee-demo-v3'
+const KEY = '2lovee-demo-v4'
 let T; try { T = JSON.parse(localStorage.getItem(KEY)) } catch {}
 T ||= seed()
 let uid = 'me', listeners = [], channels = [], files = {}, n = Date.now()
@@ -23,7 +24,7 @@ const visible = {
   profiles: p => p.id === uid || me()?.is_admin || (p.verified && !p.suspended && !blocked(p.id)),
   private: r => r.id === uid || me()?.is_admin,
   swipes: r => r.from_id === uid,
-  matches: r => r.a === uid || r.b === uid,
+  matches: r => (r.a === uid || r.b === uid) && !r.ended_at,
   tasks: t => [t.member, t.concierge, t.requested].includes(uid) || me()?.is_admin || (t.status === 'open' && !t.requested && me()?.is_concierge && !blocked(t.member)),
   posts: p => p.creator === uid || me()?.is_admin || T.subscriptions.some(s => s.member === uid && s.creator === p.creator && new Date(s.until) > new Date()),
 }
@@ -54,13 +55,24 @@ function from(table) {
 }
 const fail = m => { throw new Error(m) }
 const rpc = {
+  set_gender: a => { me().gender = a.p_gender },
+  set_ages: a => Object.assign(find('private', r => r.id === uid), { age_min: a.p_min, age_max: a.p_max }),
+  feed: () => { const s = find('private', r => r.id === uid) || {}; return T.profiles.filter(p => p.id !== uid && p.verified && !p.suspended && p.gender !== me().gender && p.age >= (s.age_min ?? 18) && p.age <= (s.age_max ?? 99) && !blocked(p.id) && !T.swipes.some(w => w.from_id === uid && w.to_id === p.id && w.kind === 'date')) },
+  add_photo: a => { T.photos.push({ id: ++n, user_id: uid, path: a.p_path, url: a.p_url }); me().photo_url ||= a.p_url },
+  main_photo: a => { me().photo_url = find('photos', x => x.id === a.p_id).url },
+  remove_photo: a => { const ph = find('photos', x => x.id === a.p_id), who = find('profiles', p => p.id === ph.user_id); T.photos = T.photos.filter(x => x !== ph); if (who.photo_url === ph.url) who.photo_url = T.photos.find(x => x.user_id === who.id)?.url ?? null; return ph.path },
+  unmatch: a => { find('matches', m => m.id === a.p_match).ended_at = iso(0) },
+  start_selfie: () => 'Touch your chin with one finger',
+  submit_selfie: a => { Object.assign(find('private', r => r.id === uid), { selfie_path: a.p_path, pose: 'Touch your chin with one finger', status: 'pending' }) },
+  admin_clear_ids: () => T.private.forEach(r => { r.id_path = null }),
+  admin_chat: a => { const r = find('reports', x => x.id === a.p_report), m = find('matches', x => [x.a, x.b].includes(r.reporter) && [x.a, x.b].includes(r.target)); return T.messages.filter(x => m && x.match_id === m.id) },
   delete_account: () => { T.profiles = T.profiles.filter(p => p.id !== uid); T.private = T.private.filter(p => p.id !== uid); T.matches = T.matches.filter(m => m.a !== uid && m.b !== uid); T.messages = T.messages.filter(m => m.sender !== uid) },
   set_location: a => { T.located = a.p_lat !== null },
   distances: () => T.located ? Object.entries({ [uid]: 0, teni: 3, femi: 6, ife: 1, zainab: 38, ada: 4, funke: 112 }).map(([id, km]) => ({ id, km })) : [],
   signup: a => {
     const age = Math.floor((Date.now() - new Date(a.p_dob)) / (365.25 * day))
     if (!(age >= 18)) fail('You must be 18 or older')
-    T.profiles.push(person(uid, a.p_name, age, { verified: false, bio: '' }))
+    T.profiles.push(person(uid, a.p_name, age, { verified: false, bio: '', gender: null }))
     T.private.push({ id: uid, dob: a.p_dob, status: 'none', wants_creator: a.p_creator, wants_concierge: a.p_concierge })
   },
   submit_verification: a => Object.assign(find('private', r => r.id === uid), { id_path: a.p_id, selfie_path: a.p_selfie, contact_phone: a.p_contact, status: 'pending' }),
@@ -94,6 +106,7 @@ const rpc = {
   },
   admin_act: ({ p_what, p_id }) => {
     if (p_what === 'suspend') find('profiles', p => p.id === p_id).suspended = true
+    else if (p_what === 'unsuspend') find('profiles', p => p.id === p_id).suspended = false
     else if (p_what === 'release') find('tasks', t => String(t.id) === p_id).status = 'open'
     else if (p_what === 'close') find('reports', r => String(r.id) === p_id).status = 'closed'
     else find('profiles', p => p.id === p_id).subaccount = p_what
@@ -118,6 +131,8 @@ export const demo = {
     onAuthStateChange: f => { listeners.push(f); return { data: { subscription: { unsubscribe: () => { listeners = listeners.filter(x => x !== f) } } } } },
     signUp: async () => { switchUser('new' + ++n); return { data: { session: true } } },
     signInWithPassword: async () => { switchUser('me'); return { data: { session: true } } },
+    resetPasswordForEmail: async () => ({ data: {} }),
+    updateUser: async () => ({ data: {} }),
     signOut: async () => { switchUser(null); return {} },
   },
   storage: { from: () => ({

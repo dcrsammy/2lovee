@@ -2,6 +2,8 @@ import { createClient } from '@supabase/supabase-js'
 import { useEffect, useState, useCallback } from 'react'
 import { demo } from './demo'
 import { tell } from './ui'
+// read before the client tidies the address bar: true when someone follows a password reset link
+export const recovering = location.hash.includes('type=recovery')
 const url = import.meta.env.VITE_SUPABASE_URL, key = import.meta.env.VITE_SUPABASE_ANON_KEY
 export const isDemo = !(url && key)
 // soft launch: the live app opens dating and chat only. Set VITE_ALL=1 to open everything.

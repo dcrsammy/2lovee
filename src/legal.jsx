@@ -1,17 +1,17 @@
 const contact = import.meta.env.VITE_CONTACT || '[contact email]'
 const pages = {
   Privacy: [
-    ['What we collect', 'Your email, name, date of birth, photo and bio, a government ID photo, a selfie, a trusted contact number, your likes, matches, messages, reports and blocks, and, if you turn it on, your approximate location (to about 1 km).'],
-    ['Why', 'To confirm you are 18 or older and a real person, to show your profile to other verified members, and to keep people safe.'],
-    ['Who sees it', 'Other verified members see your name, age, photo, bio and area. If location is on, they also see roughly how many kilometres away you are, never your position. You can turn it off in Profile. Only you and our admins can see your ID, selfie, date of birth and contact number. We do not sell your data.'],
+    ['What we collect', 'Your email, name, date of birth, gender, your photos and bio, a selfie used to check your profile, the age range you want to see, your likes, matches, messages, reports and blocks, and, if you turn it on, your approximate location (to about 1 km).'],
+    ['Why', 'To confirm you are a real person who matches your photos and looks 18 or older, to show your profile to other verified members, and to keep people safe.'],
+    ['Who sees it', 'Other verified members see your name, age, photos, bio and area. If location is on, they also see roughly how many kilometres away you are, never your position. You can turn it off in Profile. Your selfie is seen only by you and our admins, and is deleted once we have checked it. Your date of birth is private. If you report someone, or someone reports you, our admins can read the chat between the two of you. We do not sell your data.'],
     ['Where it is kept', 'With our hosting providers, Supabase and Cloudflare, which may store it outside Nigeria.'],
-    ['How long', 'Until you delete your account. You can do that in Profile, or email us and we will do it within 30 days. Your profile, documents and messages are removed. Reports other people made about you may be kept for safety.'],
+    ['How long', 'Until you delete your account. You can do that in Profile, or email us and we will do it within 30 days. Your profile, documents and messages are removed. Chats you unmatch are hidden but kept until one of you deletes your account, so they can be checked if there is a report. Reports other people made about you may be kept for safety.'],
     ['Your rights', 'Under the Nigeria Data Protection Act 2023 you can ask to see, correct or delete your data, withdraw consent, or complain to the Nigeria Data Protection Commission.'],
   ],
   Terms: [
     ['Who can join', 'You must be 18 or older, use your own identity and keep one account.'],
     ['How to behave', 'No harassment, threats, scams, asking strangers for money, selling sexual services, or posting photos of other people without permission.'],
-    ['Safety', 'We check documents by hand, but a check is not a guarantee about anyone. Meet in public places and tell someone you trust. In an emergency call 112.'],
+    ['Safety', 'We check selfies against photos by hand, but a check is not a guarantee about anyone, including their age or name. Meet in public places and tell someone you trust. In an emergency call 112.'],
     ['Removal', 'We can suspend or remove accounts that break these rules.'],
     ['This is an early release', 'Features may change or fail. Concierge, creator subscriptions and payments are not open yet.'],
   ],

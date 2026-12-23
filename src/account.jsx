@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { db, run, upload, pay, soft, useDistances } from './lib'
+import { db, run, pay, soft, useDistances } from './lib'
+import Photos from './photos'
+import Selfie from './selfie'
 import Legal from './legal'
 import { tell, ask } from './ui'
 import { Avatar } from './bits'
@@ -12,6 +14,12 @@ export function Auth() {
     const r = await run(isNew ? db.auth.signUp({ email, password }) : db.auth.signInWithPassword({ email, password }))
     if (isNew && !r.session) tell('Check your email to confirm your account.')
   })
+  const forgot = async () => {
+    const email = await ask('Your email address')
+    if (!email) return
+    await run(db.auth.resetPasswordForEmail(email, { redirectTo: location.origin }))
+    tell('If that email has an account, we have sent a link to reset the password.')
+  }
   if (legal) return <Legal name={legal} back={() => setLegal(null)} />
   return <main><div className="welcome"><strong>2lovee</strong><h1>Meet someone real, near you.</h1><p>Every member is checked before they can like or message.</p></div>
     <form onSubmit={go}>
@@ -20,17 +28,36 @@ export function Auth() {
       <div className="row"><button className="go">{isNew ? 'Create account' : 'Log in'}</button></div>
     </form>
     <button onClick={() => setNew(!isNew)}>{isNew ? 'I have an account' : 'I am new here'}</button>
+    {!isNew && <div className="quiet"><button onClick={forgot}>Forgot password?</button></div>}
     <div className="quiet"><button onClick={() => setLegal('Terms')}>Terms</button><button onClick={() => setLegal('Privacy')}>Privacy</button></div></main>
+}
+
+export function NewPassword({ done }) {
+  const go = form(async f => {
+    await run(db.auth.updateUser({ password: f.password }))
+    await tell('Password changed.'); done()
+  })
+  return <main><h1>Set a new password</h1><form onSubmit={go}><input name="password" type="password" placeholder="New password (8+ characters)" minLength="8" autoComplete="new-password" required /><button className="go">Save password</button></form></main>
+}
+
+const Gender = () => <label>I am<select name="gender" required defaultValue=""><option value="" disabled>Choose one</option><option value="woman">A woman</option><option value="man">A man</option></select></label>
+
+// for people who joined before we asked
+export function ChooseGender({ done }) {
+  const go = form(async f => { await run(db.rpc('set_gender', { p_gender: f.gender })); done() })
+  return <main><h1>One more thing</h1><p>Women are shown men, and men are shown women.</p><form onSubmit={go}><Gender /><button className="go">Continue</button></form></main>
 }
 
 export function Onboard({ done }) {
   const go = form(async f => {
     await run(db.rpc('signup', { p_name: f.name, p_dob: f.dob, p_creator: !!f.creator, p_concierge: !!f.concierge }))
+    await run(db.rpc('set_gender', { p_gender: f.gender }))
     done()
   })
   return <main><h1>About you</h1><form onSubmit={go}>
     <input name="name" placeholder="Display name" maxLength="40" required />
     <label>Date of birth (18+ only)<input name="dob" type="date" required /></label>
+    <Gender />
     {!soft && <><label><input type="checkbox" name="creator" />I want to be a creator</label>
     <label><input type="checkbox" name="concierge" />I want to work as a concierge</label></>}
     <label><input type="checkbox" required />I am 18 or older and accept the terms and privacy policy</label>
@@ -43,18 +70,10 @@ export function Profile({ me, priv, reload }) {
     await run(db.from('profiles').update({ name: f.name, bio: f.bio, area: f.area, category: f.category, price: +f.price }).eq('id', me.id))
     tell('Saved'); reload()
   })
-  const photo = async e => {
-    const path = await upload('photos', me.id, e.target.files[0])
-    await run(db.from('profiles').update({ photo_url: db.storage.from('photos').getPublicUrl(path).data.publicUrl }).eq('id', me.id))
-    reload()
-  }
-  const verify = async e => {
-    e.preventDefault()
-    const f = e.target.elements
-    const id = await upload('ids', me.id, f.idfile.files[0]), selfie = await upload('ids', me.id, f.selfie.files[0])
-    await run(db.rpc('submit_verification', { p_id: id, p_selfie: selfie, p_contact: f.contact.value }))
-    reload()
-  }
+  const ages = form(async f => {
+    await run(db.rpc('set_ages', { p_min: +f.min, p_max: +f.max }))
+    tell('Saved'); reload()
+  })
   const erase = async () => {
     const word = await ask('This removes your profile, photos, matches and messages for good. Type DELETE to confirm.')
     if (word?.toUpperCase() !== 'DELETE') return
@@ -69,19 +88,14 @@ export function Profile({ me, priv, reload }) {
   }
   const feeOk = new Date(me.creator_paid_until) > new Date()
   return <><div className="cover adire" /><div className="who"><Avatar big p={me} /><h1>{me.name}</h1><span className="chip">{me.verified ? 'Verified' : 'Not verified yet'}</span></div>
-    {!me.verified && <div className="box">
-      {priv.status === 'pending' ? <p>Your documents are being checked.</p> : <form onSubmit={verify}>
-        <b>Verify your identity</b>{priv.status === 'rejected' && <p className="note">Rejected: {priv.reason || 'try clearer photos'}</p>}
-        <label>Government ID photo<input name="idfile" type="file" accept="image/*" required /></label>
-        <label>Selfie<input name="selfie" type="file" accept="image/*" capture="user" required /></label>
-        <input name="contact" placeholder="Trusted contact phone number" required />
-        <label><input type="checkbox" required />I agree to my ID and selfie being stored and checked, as the privacy policy describes</label>
-        <button className="go">Send for review</button></form>}
-    </div>}
+    <Photos me={me} changed={reload} />
+    {!me.verified && <Selfie me={me} priv={priv} reload={reload} />}
+    <form onSubmit={ages} className="box"><b>Who you see</b><p className="soft">{me.gender === 'woman' ? 'Men' : 'Women'} between these ages.</p>
+      <div className="pair"><label>From<input name="min" type="number" min="18" max="99" defaultValue={priv.age_min ?? 18} required /></label><label>To<input name="max" type="number" min="18" max="99" defaultValue={priv.age_max ?? 99} required /></label></div>
+      <button className="go">Save ages</button></form>
     {km && <div className="box"><b>Location {sharing ? 'is on' : 'is off'}</b><p className="soft">People only see how far away you are, never where you are.</p>
       <button className={sharing ? '' : 'go'} onClick={sharing ? turnOff : turnOn}>{sharing ? 'Turn off' : 'Turn on'}</button></div>}
     <form onSubmit={save} className="box">
-      <label>Photo<input type="file" accept="image/*" onChange={photo} /></label>
       <input name="name" defaultValue={me.name} required />
       <textarea name="bio" defaultValue={me.bio} placeholder="Bio" maxLength="300" />
       <input name="area" defaultValue={me.area} placeholder="Your town or area, e.g. Ikole" />
