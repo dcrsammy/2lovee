@@ -29,10 +29,18 @@ do $$ begin assert not exists(select 1 from private where selfie_path is not nul
 select t_as('a');
 do $$ begin assert (select string_agg(name,',') from feed())='Bola','FAIL feed gender'; end $$;
 select must_fail($q$select swipe(uid('c'),'date',true)$q$);
-select set_ages(40,50); do $$ begin assert (select count(*) from feed())=0,'FAIL age'; end $$; select set_ages(18,99);
-select must_fail($q$select set_ages(16,30)$q$);
-select t_as('b'); select set_ages(18,20); select t_as('a'); do $$ begin assert (select count(*) from feed())=0,'FAIL mutual age'; end $$;
-select t_as('b'); select set_ages(18,99);
+select set_prefs('men',40,50); do $$ begin assert (select count(*) from feed())=0,'FAIL age'; end $$; select set_prefs('men',18,99);
+select must_fail($q$select set_prefs('men',16,30)$q$);
+select must_fail($q$select set_prefs('aliens',18,30)$q$);
+select t_as('b'); select set_prefs('women',18,20); select t_as('a'); do $$ begin assert (select count(*) from feed())=0,'FAIL mutual age'; end $$;
+select t_as('b'); select set_prefs('women',18,99);
+-- same gender shows only when both chose it
+select t_as('a'); select set_prefs('both',18,99);
+do $$ begin assert (select string_agg(name,',' order by name) from feed())='Bola','FAIL one-sided choice shown'; end $$;
+select t_as('c'); select set_prefs('women',18,99); select t_as('a');
+do $$ begin assert (select string_agg(name,',' order by name) from feed())='Bola,Chi','FAIL both'; end $$;
+select set_prefs('men',18,99); do $$ begin assert (select string_agg(name,',') from feed())='Bola','FAIL choice change'; end $$;
+do $$ begin assert (select count(*) from private)=1,'FAIL choice readable'; end $$;
 select t_as('a'); select swipe(uid('b'),'date',true); select t_as('b'); select swipe(uid('a'),'date',true);
 insert into messages(match_id,sender,body) select id,auth.uid(),'rude words' from matches;
 select t_as('c'); do $$ begin assert (select count(*) from matches)=0,'FAIL outsider'; end $$;
