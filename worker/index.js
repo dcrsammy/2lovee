@@ -1,0 +1,98 @@
+// 2lovee on Cloudflare: one Worker serves the app (dist/), its D1 database (replacing
+// Supabase), file storage, sign-in and the Paystack payment functions.
+import { engine, applyPayment } from './config.js';
+
+function cookieJar(request) {
+  const have = Object.fromEntries((request.headers.get('cookie') || '').split(/;\s*/).filter(Boolean).map((c) => {
+    const i = c.indexOf('=');
+    return [c.slice(0, i), decodeURIComponent(c.slice(i + 1))];
+  }));
+  const out = [];
+  return {
+    jar: {
+      get: (n) => have[n],
+      set: (n, v, o) => out.push(`${n}=${encodeURIComponent(v)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${o?.maxAge ?? 2592000}`),
+      delete: (n) => out.push(`${n}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`),
+    },
+    apply(res) {
+      if (!out.length) return res;
+      const r = new Response(res.body, res);
+      out.forEach((c) => r.headers.append('set-cookie', c));
+      return r;
+    },
+  };
+}
+const reply = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+
+// Starts a Paystack checkout. The amount is always worked out here, never taken from the browser.
+async function pay(request, env, jar) {
+  const url = new URL(request.url);
+  if (request.headers.get('origin') && request.headers.get('origin') !== url.origin) return reply({ error: 'Cross-site request refused' }, 403);
+  const ctx = await engine.client(env, jar, { origin: url.origin }).context();
+  if (!ctx.user) return reply({ error: 'Log in' }, 401);
+  if (!env.PAYSTACK_SECRET_KEY) return reply({ error: 'Payments are not set up yet' }, 503);
+  const { kind, target } = await request.json().catch(() => ({}));
+  const db = env.DB;
+  let amount = 0, subaccount = null;
+  if (kind === 'creator_fee') amount = Number(env.CREATOR_FEE || 2000);
+  else if (kind === 'subscription') {
+    const c = await db.prepare('SELECT price, subaccount, is_creator, suspended FROM profiles WHERE id = ?').bind(String(target || '')).first();
+    if (!c?.is_creator || c.suspended) return reply({ error: 'Creator unavailable' }, 400);
+    amount = c.price; subaccount = c.subaccount;
+    if (!subaccount) return reply({ error: 'Creator has no payout account yet' }, 400);
+  } else if (kind === 'task') {
+    const t = await db.prepare('SELECT * FROM tasks WHERE id = ?').bind(Number(target)).first();
+    if (!t || t.member !== ctx.user.id || t.status !== 'accepted') return reply({ error: 'Not payable' }, 400);
+    const c = await db.prepare('SELECT subaccount FROM profiles WHERE id = ?').bind(t.concierge).first();
+    amount = t.budget; subaccount = c?.subaccount ?? null;
+    if (!subaccount) return reply({ error: 'Concierge has no payout account yet' }, 400);
+  } else return reply({ error: 'Unknown payment' }, 400);
+
+  const reference = crypto.randomUUID();
+  await db.prepare('INSERT INTO payments (reference, payer, kind, target, amount) VALUES (?, ?, ?, ?, ?)').bind(reference, ctx.user.id, kind, target == null ? null : String(target), amount).run();
+  const res = await fetch('https://api.paystack.co/transaction/initialize', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}`, 'content-type': 'application/json' },
+    // subaccount split: the platform share is set on each Paystack subaccount
+    body: JSON.stringify({ email: ctx.user.email, amount: amount * 100, reference, callback_url: env.APP_URL || url.origin, ...(subaccount && { subaccount }) }),
+  }).catch(() => null);
+  const out = res ? await res.json().catch(() => ({})) : {};
+  return out.status ? reply({ url: out.data.authorization_url }) : reply({ error: out.message || 'Paystack error' }, 502);
+}
+
+// Paystack calls this after a payment. Set its URL in Paystack to https://<site>/api/paystack-webhook
+async function webhook(request, env) {
+  if (!env.PAYSTACK_SECRET_KEY) return new Response('not configured', { status: 503 });
+  const raw = await request.text();
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.PAYSTACK_SECRET_KEY), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
+  const sig = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  if (sig !== request.headers.get('x-paystack-signature')) return new Response('bad signature', { status: 401 });
+  const { event, data } = JSON.parse(raw);
+  if (event !== 'charge.success') return new Response('ignored');
+  await engine.setup(env);
+  try { await applyPayment(env.DB, String(data.reference), Number(data.amount)); } catch (e) { console.error(e); return new Response('retry', { status: 500 }); }
+  return new Response('ok');
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const p = url.pathname;
+    if (!p.startsWith('/api/')) return env.ASSETS.fetch(request);
+    const { jar, apply } = cookieJar(request);
+    try {
+      if (p.startsWith('/api/d1/')) return apply(await engine.handleApi(request, env, jar));
+      if (p.startsWith('/api/files/') && request.method === 'GET') return await engine.serveFile(request, env);
+      if ((p === '/api/auth/confirm' || p === '/api/auth/recover') && request.method === 'GET') {
+        const { redirect } = await engine.authLink(request, env, jar);
+        return apply(new Response(null, { status: 302, headers: { location: new URL(redirect, url).toString() } }));
+      }
+      if (p === '/api/fn/pay' && request.method === 'POST') return await pay(request, env, jar);
+      if (p === '/api/paystack-webhook' && request.method === 'POST') return await webhook(request, env);
+      return reply({ error: 'Not found' }, 404);
+    } catch (e) {
+      console.error(e);
+      return reply({ error: 'Server error' }, 500);
+    }
+  },
+};

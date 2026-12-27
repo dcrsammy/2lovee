@@ -1,0 +1,21 @@
+{
+  "tables": [
+    { "name": "auth.users", "auth": true, "target": "auth_users" },
+    { "name": "profiles" },
+    { "name": "private" },
+    { "name": "photos", "optional": true },
+    { "name": "locations", "optional": true },
+    { "name": "matches" },
+    { "name": "blocks" },
+    { "name": "swipes" },
+    { "name": "tasks" },
+    { "name": "messages" },
+    { "name": "posts" },
+    { "name": "subscriptions" },
+    { "name": "reviews" },
+    { "name": "reports" },
+    { "name": "panics" },
+    { "name": "payments" }
+  ],
+  "buckets": ["photos", "ids", "media"]
+}

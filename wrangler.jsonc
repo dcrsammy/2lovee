@@ -1,1 +1,11 @@
-{ "name": "2lovee", "compatibility_date": "2026-12-01", "assets": { "directory": "./dist" } }
+// 2lovee on Cloudflare Workers: the app (dist/) plus its API and D1 database.
+// Build with `npm run build` first. The database has no ID on purpose: Cloudflare creates
+// and links it on the first deploy.
+{
+  "name": "2lovee",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "2lovee" }],
+  "observability": { "enabled": true }
+}
