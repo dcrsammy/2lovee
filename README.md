@@ -1,20 +1,31 @@
 # 2lovee
 
-React + Vite web app (installable), Supabase backend, Paystack payments.
+React + Vite web app (installable), on Cloudflare Workers with a D1 database (accounts, profiles, chat, files), Paystack payments. Everything runs on Cloudflare's free plan.
 
 ## Set up (in order)
-1. Create a Supabase project. SQL Editor: run `supabase/schema.sql` once.
-2. Without keys the app runs in demo mode with sample data. `cp .env.example .env` and paste the project URL and anon key.
-3. `npm install && npm run dev`
-4. Sign up in the app, then make yourself admin in the SQL Editor:
-   `update profiles set is_admin=true, verified=true where id=(select id from auth.users where email='YOU@EMAIL');`
-5. Payments (use Paystack TEST keys first):
-   - `supabase functions deploy pay`
-   - `supabase functions deploy paystack-webhook --no-verify-jwt`
-   - `supabase secrets set PAYSTACK_SECRET_KEY=sk_test_xxx APP_URL=https://your-site CREATOR_FEE=2000`
-   - In Paystack, set the webhook URL to `https://PROJECT.supabase.co/functions/v1/paystack-webhook`
+1. `npm install`. For sample data with no server: `VITE_DEMO=1 npm run dev`.
+2. Live locally: `npm run build && npx wrangler dev` (API and database on port 8787), then `npm run dev` in another terminal (it passes `/api` calls to wrangler).
+3. Deploy: Cloudflare dashboard > Workers & Pages > Create > Import a repository > this repo, build command `npm run build`, deploy command `npx wrangler deploy`. The D1 database `2lovee` is created and linked on the first deploy; the tables are made on the first visit.
+4. In the Worker's settings add `ADMIN_EMAIL` (your email). Sign up with that email and finish onboarding: that account is the admin, already verified.
+5. Email (recommended before launch): a free Resend account, then the secret `RESEND_API_KEY` and the variable `MAIL_FROM`. That turns on email confirmation for new accounts and "Forgot password". Without it, accounts work without confirming the email and password resets aren't available.
+6. Payments (use Paystack TEST keys first):
+   - Secrets: `PAYSTACK_SECRET_KEY`; variables: `APP_URL=https://your-site`, `CREATOR_FEE=2000`
+   - In Paystack, set the webhook URL to `https://your-site/api/paystack-webhook`
    - For each creator and concierge, create a Paystack subaccount (their bank account, your commission %) and add its code in the Admin tab.
-6. Deploy: `npm run build`, then upload `dist/` to Cloudflare. Add that URL in Supabase Auth settings.
+
+## Moving the old data from Supabase
+With the Supabase project restored, and after opening the new site once:
+```
+SUPABASE_URL=https://<project>.supabase.co SUPABASE_SERVICE_KEY=<service role key> \
+  node scripts/import-to-d1.mjs > import.sql
+npx wrangler d1 execute 2lovee --remote --file import.sql
+```
+It copies every table, the member accounts and all files (photos, selfies, creator media). Passwords can't be copied, so members sign up again with the same email and confirm it (step 5) to keep their account.
+
+## How it fits together
+- `worker/config.js`: who may read or change each table (the old row level security), and the old SQL functions (`swipe`, `feed`, `post_task`, `task_action`, ...) under the same names.
+- `worker/index.js`: the Worker. Serves the app, the database API, files, email links, `pay` and the Paystack webhook.
+- `src/d1.js`: the browser client the app uses (same calls as Supabase's). New chat messages are checked every few seconds instead of being pushed.
 
 ## What is not built yet
 - Automatic ID checks. You approve ID and selfie by hand in the Admin tab.
@@ -25,8 +36,7 @@ React + Vite web app (installable), Supabase backend, Paystack payments.
 - Image scanning, chat photos and voice notes.
 - Terms and privacy policy text. Get these written before real users upload IDs.
 
-## Database tests
-`test/stub.sql`, then `supabase/schema.sql`, then `test/rls.sql`, on an empty local Postgres 16.
-
 ## Soft launch
-Run `supabase/schema.sql`, then `supabase/launch-lock.sql`, then `supabase/location.sql`, then `supabase/delete.sql`, then `supabase/v2.sql`. Set `VITE_CONTACT` in `.env`. Creators and Concierge show "Coming soon" unless `VITE_ALL=1`.
+Set `VITE_CONTACT` in `.env`. Creators and Concierge show "Coming soon" unless `VITE_ALL=1`.
+
+The old Supabase SQL and its tests are kept in `supabase/` and `test/` for reference.

@@ -1,16 +1,16 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient } from './d1'
 import { useEffect, useState, useCallback } from 'react'
 import { demo } from './demo'
 import { tell } from './ui'
 // read before the client tidies the address bar: true when someone follows a password reset link
 export const recovering = location.hash.includes('type=recovery')
-const url = import.meta.env.VITE_SUPABASE_URL, key = import.meta.env.VITE_SUPABASE_ANON_KEY
-export const isDemo = !(url && key)
+// The live app talks to this site's own Worker and D1 database (src/d1.js). VITE_DEMO=1 runs it with sample data.
+export const isDemo = import.meta.env.VITE_DEMO === '1'
 // soft launch: the live app opens dating and chat only. Set VITE_ALL=1 to open everything.
 export const soft = !isDemo && !import.meta.env.VITE_ALL
-export const db = isDemo ? demo : createClient(url, key)
+export const db = isDemo ? demo : createClient()
 
-// run a supabase call, show errors to the user
+// run a database call, show errors to the user
 export async function run(q) {
   const { data, error } = await q
   if (error) { tell(error.message); throw error }

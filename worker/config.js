@@ -1,0 +1,371 @@
+// Who may read and change what in 2lovee's database. These rules replace the Supabase row
+// level security policies, and the rpc functions replace the SQL functions (same names and
+// arguments, so the app's calls are unchanged).
+import { createEngine, DbError } from './engine.js';
+import { schema } from './schema.js';
+
+const fail = (m) => { throw new DbError(m, 'P0001'); };
+const now = () => new Date().toISOString();
+const daysFrom = (iso, days) => new Date(Math.max(Date.now(), iso ? Date.parse(iso) : 0) + days * 864e5).toISOString();
+
+// SQL pieces used by the rules. Each `?` is the signed-in member's id.
+const ME_OK = 'EXISTS (SELECT 1 FROM profiles me WHERE me.id = ? AND me.verified = 1 AND me.suspended = 0)';
+const BLOCKED = (col) => `EXISTS (SELECT 1 FROM blocks bk WHERE (bk.blocker = ? AND bk.blocked = ${col}) OR (bk.blocked = ? AND bk.blocker = ${col}))`;
+const IN_MATCH = `SELECT m.id FROM matches m WHERE m.ended_at IS NULL AND ? IN (m.a, m.b) AND NOT EXISTS (SELECT 1 FROM blocks bk WHERE (bk.blocker = ? AND bk.blocked = (CASE WHEN m.a = ? THEN m.b ELSE m.a END)) OR (bk.blocked = ? AND bk.blocker = (CASE WHEN m.a = ? THEN m.b ELSE m.a END)))`;
+const IN_TASK = 'SELECT t.id FROM tasks t WHERE ? IN (t.member, t.concierge) AND t.concierge IS NOT NULL';
+const u5 = (u) => [u, u, u, u, u];
+
+async function meOk(ctx) {
+  if (!ctx.user) return false;
+  return !!(await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND verified = 1 AND suspended = 0').bind(ctx.user.id).first());
+}
+async function blockedWith(ctx, other) {
+  const u = ctx.user.id;
+  return !!(await ctx.db.prepare('SELECT 1 FROM blocks WHERE (blocker = ? AND blocked = ?) OR (blocked = ? AND blocker = ?)').bind(u, other, u, other).first());
+}
+async function inThread(ctx, mid, tid) {
+  const u = ctx.user.id;
+  if (mid != null) return !!(await ctx.db.prepare(`SELECT 1 WHERE ? IN (${IN_MATCH})`).bind(mid, ...u5(u)).first());
+  if (tid != null) return !!(await ctx.db.prepare(`SELECT 1 WHERE ? IN (${IN_TASK})`).bind(tid, u).first());
+  return false;
+}
+const need = (ctx) => { if (!ctx.user) fail('Log in first'); return ctx.user.id; };
+const admin = (ctx) => { if (!ctx.isAdmin) fail('Admins only'); };
+// does someone with this choice want to see that gender? no choice yet means the other gender
+const wants = (seek, own, other) => {
+  const s = seek || (own === 'man' ? 'women' : 'men');
+  return s === 'both' ? other != null : s === 'men' ? other === 'man' : other === 'woman';
+};
+const yearsSince = (dob) => {
+  const d = new Date(dob + 'T00:00:00Z'), n = new Date();
+  let y = n.getUTCFullYear() - d.getUTCFullYear();
+  if (n.getUTCMonth() < d.getUTCMonth() || (n.getUTCMonth() === d.getUTCMonth() && n.getUTCDate() < d.getUTCDate())) y--;
+  return y;
+};
+const PROFILE_BOOLS = ['verified', 'is_creator', 'is_concierge', 'is_admin', 'suspended'];
+const asProfile = (p) => { for (const c of PROFILE_BOOLS) if (c in p) p[c] = !!p[c]; return p; };
+const own = (ctx, path) => !!ctx.user && String(path).startsWith(ctx.user.id + '/');
+const photoUrl = (path) => `/api/files/photos/${String(path).split('/').map(encodeURIComponent).join('/')}`;
+
+export const config = {
+  schema,
+  cookie: 'lovee_session',
+  async isAdmin(ctx) {
+    return !!(await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND is_admin = 1').bind(ctx.user.id).first());
+  },
+
+  rules: {
+    profiles: {
+      read: (ctx) => (ctx.user ? [`id = ? OR (${ME_OK} AND verified = 1 AND suspended = 0 AND NOT ${BLOCKED('profiles.id')})`, ctx.user.id, ctx.user.id, ctx.user.id, ctx.user.id] : false),
+      update: (ctx) => (ctx.user ? ['id = ?', ctx.user.id] : false),
+      // members can only change these: name, bio, area, price, category
+      readonly: ['id', 'photo_url', 'age', 'verified', 'is_creator', 'is_concierge', 'is_admin', 'suspended', 'creator_paid_until', 'subaccount', 'gender', 'created_at'],
+      bool: PROFILE_BOOLS,
+    },
+    private: { read: (ctx) => (ctx.user ? ['id = ?', ctx.user.id] : false), bool: ['wants_creator', 'wants_concierge'] },
+    swipes: { read: (ctx) => (ctx.user ? ['from_id = ?', ctx.user.id] : false), bool: ['liked'] },
+    matches: { read: (ctx) => (ctx.user ? ['? IN (a, b) AND ended_at IS NULL', ctx.user.id] : false) },
+    blocks: {
+      read: (ctx) => (ctx.user ? ['blocker = ?', ctx.user.id] : false),
+      insert: (ctx, row) => !!ctx.user && row.blocker === ctx.user.id && row.blocked !== ctx.user.id,
+    },
+    tasks: {
+      read: (ctx) => (ctx.user ? [`? IN (member, concierge, requested) OR (status = 'open' AND requested IS NULL AND ${ME_OK} AND NOT ${BLOCKED('tasks.member')} AND EXISTS (SELECT 1 FROM profiles c WHERE c.id = ? AND c.is_concierge = 1))`, ctx.user.id, ctx.user.id, ctx.user.id, ctx.user.id, ctx.user.id] : false),
+    },
+    messages: {
+      read: (ctx) => (ctx.user ? [`match_id IN (${IN_MATCH}) OR task_id IN (${IN_TASK})`, ...u5(ctx.user.id), ctx.user.id] : false),
+      insert: async (ctx, row) => !!ctx.user && row.sender === ctx.user.id && (await meOk(ctx)) && (await inThread(ctx, row.match_id ?? null, row.task_id ?? null)),
+    },
+    posts: {
+      read: (ctx) => (ctx.user ? ['creator = ? OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.member = ? AND s.creator = posts.creator AND s.until > ?)', ctx.user.id, ctx.user.id, now()] : false),
+      insert: async (ctx, row) => !!ctx.user && row.creator === ctx.user.id && (await meOk(ctx)) &&
+        !!(await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND is_creator = 1 AND creator_paid_until > ?').bind(ctx.user.id, now()).first()),
+    },
+    subscriptions: { read: (ctx) => (ctx.user ? ['? IN (member, creator)', ctx.user.id] : false) },
+    reviews: {
+      read: true,
+      insert: async (ctx, row) => !!ctx.user && row.from_id === ctx.user.id &&
+        !!(await ctx.db.prepare("SELECT 1 FROM tasks t WHERE t.id = ? AND t.status = 'confirmed' AND ((? = t.member AND ? = t.concierge) OR (? = t.concierge AND ? = t.member))").bind(row.task_id, row.from_id, row.to_id, row.from_id, row.to_id).first()),
+    },
+    reports: {
+      read: (ctx) => (ctx.user ? ['reporter = ?', ctx.user.id] : false),
+      insert: (ctx, row) => !!ctx.user && row.reporter === ctx.user.id && (row.status == null || row.status === 'open') && row.resolution == null,
+    },
+    panics: {
+      read: (ctx) => (ctx.user ? ['user_id = ?', ctx.user.id] : false),
+      insert: (ctx, row) => !!ctx.user && row.user_id === ctx.user.id,
+    },
+    payments: { read: (ctx) => (ctx.user ? ['payer = ?', ctx.user.id] : false) },
+    photos: {
+      read: (ctx) => (ctx.user ? [`user_id = ? OR (${ME_OK} AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = photos.user_id AND p.verified = 1 AND p.suspended = 0) AND NOT ${BLOCKED('photos.user_id')})`, ctx.user.id, ctx.user.id, ctx.user.id, ctx.user.id] : false),
+    },
+  },
+
+  // Files: profile photos are public; ID pictures, selfies and creator media are private.
+  // Members upload only into their own folder (<their id>/...).
+  storage: {
+    photos: { public: true, maxBytes: 6e6, types: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic'], upload: own, remove: own, list: own },
+    ids: { public: false, maxBytes: 6e6, upload: own, remove: own, read: own },
+    media: {
+      public: false, maxBytes: 6e6, upload: own, remove: own,
+      async read(ctx, path) {
+        if (own(ctx, path)) return true;
+        return !!(await ctx.db.prepare('SELECT 1 FROM posts p JOIN subscriptions s ON s.creator = p.creator WHERE p.media_path = ? AND s.member = ? AND s.until > ?').bind(path, ctx.user?.id ?? '', now()).first());
+      },
+    },
+  },
+
+  rpc: {
+    async signup(ctx, { p_name, p_dob, p_creator, p_concierge }) {
+      const u = need(ctx);
+      const name = String(p_name || '').trim().slice(0, 60);
+      if (!name) fail('Enter your name');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p_dob || ''))) fail('Enter your date of birth');
+      const age = yearsSince(p_dob);
+      if (!(age >= 18)) fail('You must be 18 or older');
+      const first = ctx.env.ADMIN_EMAIL && ctx.user.email.toLowerCase() === String(ctx.env.ADMIN_EMAIL).toLowerCase() ? 1 : 0;
+      await ctx.db.batch([
+        ctx.db.prepare('INSERT INTO profiles (id, name, age, is_admin, verified) VALUES (?, ?, ?, ?, ?)').bind(u, name, age, first, first),
+        ctx.db.prepare('INSERT INTO private (id, dob, wants_creator, wants_concierge) VALUES (?, ?, ?, ?)').bind(u, p_dob, p_creator ? 1 : 0, p_concierge ? 1 : 0),
+      ]);
+    },
+
+    async submit_verification(ctx, { p_id, p_selfie, p_contact }) {
+      const u = need(ctx);
+      if (!own(ctx, p_id) || !own(ctx, p_selfie)) fail('Bad file');
+      await ctx.db.prepare("UPDATE private SET id_path = ?, selfie_path = ?, contact_phone = ?, status = 'pending' WHERE id = ? AND status <> 'approved'").bind(p_id, p_selfie, p_contact ?? null, u).run();
+    },
+
+    async swipe(ctx, { p_to, p_kind, p_liked }) {
+      const u = need(ctx);
+      if (!(await meOk(ctx))) fail('Get verified first');
+      if (p_to === u || (await blockedWith(ctx, p_to))) fail('Not allowed');
+      if (p_kind !== 'date' && p_kind !== 'creator') fail('Not allowed');
+      if (p_kind === 'date') {
+        const pair = await ctx.db.prepare('SELECT a.gender AS ag, x.seek AS xs, b.gender AS bg, y.seek AS ys FROM profiles a JOIN private x ON x.id = a.id, profiles b JOIN private y ON y.id = b.id WHERE a.id = ? AND b.id = ?').bind(u, p_to).first();
+        if (pair && pair.ag && pair.bg && !(wants(pair.xs, pair.ag, pair.bg) && wants(pair.ys, pair.bg, pair.ag))) fail('Not allowed');
+        const n = (await ctx.db.prepare("SELECT COUNT(*) AS n FROM swipes WHERE from_id = ? AND kind = 'date' AND created_at > ?").bind(u, new Date(Date.now() - 864e5).toISOString()).first()).n;
+        if (n >= 50) fail('Daily swipe limit reached');
+      }
+      await ctx.db.prepare('INSERT INTO swipes (from_id, to_id, kind, liked) VALUES (?, ?, ?, ?) ON CONFLICT (from_id, to_id, kind) DO UPDATE SET liked = excluded.liked').bind(u, p_to, p_kind, p_liked ? 1 : 0).run();
+      if (p_kind === 'date' && p_liked && (await ctx.db.prepare("SELECT 1 FROM swipes WHERE from_id = ? AND to_id = ? AND kind = 'date' AND liked = 1").bind(p_to, u).first())) {
+        const [a, b] = u < p_to ? [u, p_to] : [p_to, u];
+        await ctx.db.prepare('INSERT INTO matches (a, b) VALUES (?, ?) ON CONFLICT (a, b) DO NOTHING').bind(a, b).run();
+        return !!(await ctx.db.prepare('SELECT 1 FROM matches WHERE a = ? AND b = ? AND ended_at IS NULL').bind(a, b).first());
+      }
+      return false;
+    },
+
+    async post_task(ctx, { p_title, p_place, p_at, p_budget, p_requested = null }) {
+      const u = need(ctx);
+      if (!(await meOk(ctx))) fail('Get verified first');
+      const at = new Date(p_at);
+      if (isNaN(at) || at < new Date()) fail('Pick a time in the future');
+      if (!(Number.isInteger(+p_budget) && +p_budget >= 500)) fail('The budget must be at least 500');
+      if (p_requested && ((await blockedWith(ctx, p_requested)) || !(await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND is_concierge = 1 AND verified = 1 AND suspended = 0').bind(p_requested).first()))) fail('Concierge unavailable');
+      const s = /\b(sex|escort|massage|drugs?|guns?|weapon|bedroom|hotel room)\b/i.test(`${p_title} ${p_place}`) ? 'held' : 'open';
+      await ctx.db.prepare('INSERT INTO tasks (member, requested, title, place, at, budget, status) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(u, p_requested || null, String(p_title), String(p_place), at.toISOString(), +p_budget, s).run();
+      return s;
+    },
+
+    async task_action(ctx, { p_id, p_action }) {
+      const u = ctx.user?.id;
+      const t = await ctx.db.prepare('SELECT * FROM tasks WHERE id = ?').bind(p_id).first();
+      if (!t || !u) fail('No such task');
+      const set = (sql, ...a) => ctx.db.prepare(`UPDATE tasks SET ${sql} WHERE id = ? AND status = ?`).bind(...a, p_id, t.status).run();
+      const isConcierge = async () => !!(await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND is_concierge = 1').bind(u).first());
+      if (p_action === 'accept' && t.status === 'open' && t.member !== u && (t.requested == null || t.requested === u) && (await meOk(ctx)) && !(await blockedWith(ctx, t.member)) && (await isConcierge())) await set("concierge = ?, status = 'accepted'", u);
+      else if (p_action === 'decline' && t.status === 'open' && t.requested === u) await set('requested = NULL');
+      else if (p_action === 'start' && t.status === 'paid' && t.concierge === u) await set("status = 'started'");
+      else if (p_action === 'finish' && t.status === 'started' && t.concierge === u) await set("status = 'done'");
+      else if (p_action === 'confirm' && t.status === 'done' && t.member === u) await set("status = 'confirmed'");
+      else if (p_action === 'cancel' && ['held', 'open', 'accepted'].includes(t.status) && t.member === u) await set("status = 'cancelled'");
+      else if (p_action === 'dispute' && ['paid', 'started', 'done'].includes(t.status) && (u === t.member || u === t.concierge)) {
+        await ctx.db.batch([
+          ctx.db.prepare("UPDATE tasks SET status = 'disputed' WHERE id = ?").bind(p_id),
+          ctx.db.prepare("INSERT INTO reports (reporter, target, task_id, reason) VALUES (?, ?, ?, 'Task dispute')").bind(u, u === t.member ? t.concierge : t.member, p_id),
+        ]);
+      } else fail('You cannot do that now');
+    },
+
+    async add_photo(ctx, { p_path }) {
+      const u = need(ctx);
+      if (!own(ctx, p_path) || !(await ctx.db.prepare("SELECT 1 FROM _files WHERE bucket = 'photos' AND path = ?").bind(p_path).first())) fail('Bad file');
+      if ((await ctx.db.prepare('SELECT COUNT(*) AS n FROM photos WHERE user_id = ?').bind(u).first()).n >= 6) fail('You can have up to 6 photos');
+      const url = photoUrl(p_path);
+      await ctx.db.batch([
+        ctx.db.prepare('INSERT INTO photos (user_id, path, url) VALUES (?, ?, ?)').bind(u, p_path, url),
+        ctx.db.prepare('UPDATE profiles SET photo_url = ? WHERE id = ? AND photo_url IS NULL').bind(url, u),
+      ]);
+    },
+    async main_photo(ctx, { p_id }) {
+      const u = need(ctx);
+      await ctx.db.prepare('UPDATE profiles SET photo_url = (SELECT url FROM photos WHERE id = ? AND user_id = ?) WHERE id = ? AND EXISTS (SELECT 1 FROM photos WHERE id = ? AND user_id = ?)').bind(p_id, u, u, p_id, u).run();
+    },
+    // returns the file path so the app can delete the file too
+    async remove_photo(ctx, { p_id }) {
+      need(ctx);
+      const ph = await ctx.db.prepare('SELECT * FROM photos WHERE id = ? AND (user_id = ? OR ?)').bind(p_id, ctx.user.id, ctx.isAdmin ? 1 : 0).first();
+      if (!ph) fail('No such photo');
+      if (!ctx.isAdmin && (await ctx.db.prepare('SELECT COUNT(*) AS n FROM photos WHERE user_id = ?').bind(ph.user_id).first()).n <= 1) fail('Keep at least one photo. Add another first.');
+      await ctx.db.batch([
+        ctx.db.prepare('DELETE FROM photos WHERE id = ?').bind(p_id),
+        ctx.db.prepare('UPDATE profiles SET photo_url = (SELECT url FROM photos WHERE user_id = ? ORDER BY id LIMIT 1) WHERE id = ? AND photo_url = ?').bind(ph.user_id, ph.user_id, ph.url),
+      ]);
+      return ph.path;
+    },
+
+    async set_gender(ctx, { p_gender }) {
+      const u = need(ctx);
+      if (p_gender !== 'woman' && p_gender !== 'man') fail('Choose your gender');
+      const r = await ctx.db.prepare('UPDATE profiles SET gender = ? WHERE id = ? AND gender IS NULL RETURNING id').bind(p_gender, u).first();
+      if (!r) fail('Gender is already set. Email us if it is wrong.');
+    },
+    async set_prefs(ctx, { p_seek, p_min, p_max }) {
+      const u = need(ctx);
+      if (p_min == null || p_max == null || p_min < 18 || p_max > 99 || p_min > p_max) fail('Pick ages between 18 and 99');
+      if (!['men', 'women', 'both'].includes(p_seek)) fail('Choose who you want to see');
+      await ctx.db.prepare('UPDATE private SET seek = ?, age_min = ?, age_max = ? WHERE id = ?').bind(p_seek, +p_min, +p_max, u).run();
+    },
+
+    // who you can swipe: each wants the other's gender, inside both people's age ranges, not yet swiped
+    async feed(ctx) {
+      const u = need(ctx);
+      const me = await ctx.db.prepare('SELECT p.*, x.seek, x.age_min, x.age_max FROM profiles p JOIN private x ON x.id = p.id WHERE p.id = ?').bind(u).first();
+      if (!me || !me.verified || me.suspended) return [];
+      const { results } = await ctx.db.prepare(`SELECT p.*, x.seek AS t_seek FROM profiles p JOIN private x ON x.id = p.id
+        WHERE p.id <> ? AND p.verified = 1 AND p.suspended = 0 AND p.photo_url IS NOT NULL
+          AND p.age BETWEEN ? AND ? AND ? BETWEEN x.age_min AND x.age_max
+          AND NOT ${BLOCKED('p.id')}
+          AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.from_id = ? AND s.to_id = p.id AND s.kind = 'date')
+        ORDER BY p.created_at DESC LIMIT 1500`).bind(u, me.age_min, me.age_max, me.age, u, u, u).all();
+      return results.filter((p) => wants(me.seek, me.gender, p.gender) && wants(p.t_seek, p.gender, me.gender)).slice(0, 500).map((p) => { delete p.t_seek; return asProfile(p); });
+    },
+
+    // unmatch hides the chat from both people but keeps it, so it can still be reviewed if someone reports
+    async unmatch(ctx, { p_match }) {
+      const u = need(ctx);
+      const r = await ctx.db.prepare('UPDATE matches SET ended_at = ? WHERE id = ? AND ? IN (a, b) AND ended_at IS NULL RETURNING id').bind(now(), p_match, u).first();
+      if (!r) fail('No such match');
+    },
+
+    // selfie check: the pose is chosen here, so an old picture cannot be prepared in advance
+    async start_selfie(ctx) {
+      const u = need(ctx);
+      const row = await ctx.db.prepare('SELECT pose FROM private WHERE id = ?').bind(u).first();
+      if (!row) fail('Log in first');
+      if (row.pose) return row.pose;
+      const poses = ['Hold two fingers beside your cheek', 'Touch your chin with one finger', 'Put your open hand beside your face', 'Give a thumbs up next to your face', 'Touch your ear', 'Put your hand on top of your head'];
+      const pose = poses[crypto.getRandomValues(new Uint32Array(1))[0] % poses.length];
+      await ctx.db.prepare('UPDATE private SET pose = ? WHERE id = ?').bind(pose, u).run();
+      return pose;
+    },
+    async submit_selfie(ctx, { p_path }) {
+      const u = need(ctx);
+      if (!own(ctx, p_path)) fail('Bad file');
+      if (!(await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND photo_url IS NOT NULL AND gender IS NOT NULL').bind(u).first())) fail('Add your gender and at least one photo first');
+      const r = await ctx.db.prepare("UPDATE private SET selfie_path = ?, id_path = NULL, status = 'pending', reason = NULL WHERE id = ? AND status <> 'approved' AND pose IS NOT NULL RETURNING id").bind(p_path, u).first();
+      if (!r) fail('Take a new selfie');
+    },
+
+    async admin_verify(ctx, { p_user, p_ok, p_reason = null }) {
+      admin(ctx);
+      const x = await ctx.db.prepare('SELECT wants_creator, wants_concierge FROM private WHERE id = ?').bind(p_user).first();
+      if (!x) fail('No such member');
+      await ctx.db.batch([
+        ctx.db.prepare('UPDATE private SET status = ?, reason = ?, pose = NULL, selfie_path = NULL, id_path = NULL WHERE id = ?').bind(p_ok ? 'approved' : 'rejected', p_reason, p_user),
+        ctx.db.prepare('UPDATE profiles SET verified = ?, is_creator = ?, is_concierge = ? WHERE id = ?').bind(p_ok ? 1 : 0, p_ok && x.wants_creator ? 1 : 0, p_ok && x.wants_concierge ? 1 : 0, p_user),
+      ]);
+    },
+    async admin_clear_ids(ctx) {
+      admin(ctx);
+      await ctx.db.prepare('UPDATE private SET id_path = NULL WHERE id_path IS NOT NULL').run();
+    },
+    async admin_act(ctx, { p_what, p_id }) {
+      admin(ctx);
+      const w = String(p_what || ''), id = String(p_id || '');
+      if (w === 'suspend') await ctx.db.prepare('UPDATE profiles SET suspended = 1 WHERE id = ? AND is_admin = 0').bind(id).run();
+      else if (w === 'unsuspend') await ctx.db.prepare('UPDATE profiles SET suspended = 0 WHERE id = ?').bind(id).run();
+      else if (w === 'release') await ctx.db.prepare("UPDATE tasks SET status = 'open' WHERE id = ? AND status = 'held'").bind(+id).run();
+      else if (w.startsWith('ACCT_')) await ctx.db.prepare('UPDATE profiles SET subaccount = ? WHERE id = ?').bind(w, id).run();
+      else if (w === 'close') await ctx.db.prepare("UPDATE reports SET status = 'closed' WHERE id = ?").bind(+id).run();
+    },
+    // the chat between the two people in a report, and only while there is a report
+    async admin_chat(ctx, { p_report }) {
+      admin(ctx);
+      const { results } = await ctx.db.prepare(`SELECT msg.sender, msg.body, msg.created_at FROM reports r
+        JOIN matches m ON m.a = MIN(r.reporter, r.target) AND m.b = MAX(r.reporter, r.target)
+        JOIN messages msg ON msg.match_id = m.id WHERE r.id = ? ORDER BY msg.id`).bind(p_report).all();
+      return results;
+    },
+
+    // positions are blurred to about 1 km and can move once in 10 minutes
+    async set_location(ctx, { p_lat, p_lng }) {
+      const u = need(ctx);
+      if (p_lat == null || p_lng == null) { await ctx.db.prepare('UPDATE locations SET shared = 0 WHERE id = ?').bind(u).run(); return; }
+      const lat = Math.round(+p_lat * 100) / 100, lng = Math.round(+p_lng * 100) / 100;
+      if (!(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180)) fail('Bad location');
+      const tenAgo = new Date(Date.now() - 600e3).toISOString();
+      await ctx.db.prepare(`INSERT INTO locations (id, lat, lng) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET shared = 1,
+        lat = CASE WHEN locations.updated_at < ? THEN excluded.lat ELSE locations.lat END,
+        lng = CASE WHEN locations.updated_at < ? THEN excluded.lng ELSE locations.lng END,
+        updated_at = CASE WHEN locations.updated_at < ? THEN ? ELSE locations.updated_at END`).bind(u, lat, lng, tenAgo, tenAgo, tenAgo, now()).run();
+    },
+    // whole kilometres only; your own row (0 km) tells the app your location is on
+    async distances(ctx) {
+      const u = need(ctx);
+      const m = await ctx.db.prepare('SELECT lat, lng FROM locations WHERE id = ? AND shared = 1').bind(u).first();
+      if (!m) return [];
+      const ok = await meOk(ctx);
+      const { results } = await ctx.db.prepare(`SELECT o.id, o.lat, o.lng FROM locations o JOIN profiles p ON p.id = o.id
+        WHERE o.shared = 1 AND (o.id = ? OR (? AND p.verified = 1 AND p.suspended = 0 AND NOT ${BLOCKED('p.id')}))`).bind(u, ok ? 1 : 0, u, u).all();
+      const r = (d) => (d * Math.PI) / 180;
+      return results.map((o) => {
+        if (o.id === u) return { id: o.id, km: 0 };
+        const h = Math.sin(r(o.lat - m.lat) / 2) ** 2 + Math.cos(r(m.lat)) * Math.cos(r(o.lat)) * Math.sin(r(o.lng - m.lng) / 2) ** 2;
+        return { id: o.id, km: Math.max(1, Math.round(12742 * Math.asin(Math.min(1, Math.sqrt(h))))) };
+      });
+    },
+
+    // Deletes the member, their files and their data. Reports others made about them are kept, unlinked.
+    async delete_account(ctx) {
+      const u = need(ctx);
+      if (await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND suspended = 1').bind(u).first()) fail('This account is suspended. Email us to delete it.');
+      const mine = "(SELECT id FROM tasks WHERE member = ?)";
+      await ctx.db.batch([
+        ctx.db.prepare('UPDATE reports SET target = NULL WHERE target = ?').bind(u),
+        ctx.db.prepare('DELETE FROM reports WHERE reporter = ?').bind(u),
+        ctx.db.prepare(`UPDATE reports SET task_id = NULL WHERE task_id IN ${mine}`).bind(u),
+        ctx.db.prepare(`DELETE FROM reviews WHERE from_id = ? OR to_id = ? OR task_id IN ${mine}`).bind(u, u, u),
+        ctx.db.prepare(`DELETE FROM panics WHERE user_id = ? OR task_id IN ${mine}`).bind(u, u),
+        ctx.db.prepare('DELETE FROM payments WHERE payer = ?').bind(u),
+        ctx.db.prepare('DELETE FROM messages WHERE sender = ?').bind(u),
+        ctx.db.prepare('UPDATE tasks SET requested = NULL WHERE requested = ?').bind(u),
+        ctx.db.prepare("UPDATE tasks SET concierge = NULL, status = CASE WHEN status = 'accepted' THEN 'open' WHEN status IN ('paid','started','done') THEN 'disputed' ELSE status END WHERE concierge = ?").bind(u),
+        ctx.db.prepare('DELETE FROM tasks WHERE member = ?').bind(u),
+        ctx.db.prepare("DELETE FROM _file_chunks WHERE bucket IN ('photos','ids','media') AND path LIKE ?").bind(`${u}/%`),
+        ctx.db.prepare("DELETE FROM _files WHERE bucket IN ('photos','ids','media') AND path LIKE ?").bind(`${u}/%`),
+        ctx.db.prepare('DELETE FROM auth_users WHERE id = ?').bind(u), // profile and the rest go with it
+      ]);
+      ctx.jar?.delete(config.cookie);
+    },
+  },
+};
+
+// Paystack: called by the payment webhook only. Safe to run twice.
+export async function applyPayment(db, ref, kobo) {
+  const p = await db.prepare("UPDATE payments SET status = 'paid' WHERE reference = ? AND status = 'pending' AND amount * 100 = ? RETURNING *").bind(ref, kobo).first();
+  if (!p) return;
+  if (p.kind === 'task') {
+    const t = await db.prepare("UPDATE tasks SET status = 'paid' WHERE id = ? AND status = 'accepted' RETURNING id").bind(+p.target).first();
+    if (!t) await db.prepare("UPDATE payments SET status = 'refund_due' WHERE reference = ?").bind(ref).run();
+  } else if (p.kind === 'subscription') {
+    const s = await db.prepare('SELECT until FROM subscriptions WHERE member = ? AND creator = ?').bind(p.payer, p.target).first();
+    await db.prepare('INSERT INTO subscriptions (member, creator, until) VALUES (?, ?, ?) ON CONFLICT (member, creator) DO UPDATE SET until = excluded.until').bind(p.payer, p.target, daysFrom(s?.until, 30)).run();
+  } else if (p.kind === 'creator_fee') {
+    const c = await db.prepare('SELECT creator_paid_until FROM profiles WHERE id = ?').bind(p.payer).first();
+    await db.prepare('UPDATE profiles SET creator_paid_until = ? WHERE id = ?').bind(daysFrom(c?.creator_paid_until, 30), p.payer).run();
+  }
+}
+
+export const engine = createEngine(config);
