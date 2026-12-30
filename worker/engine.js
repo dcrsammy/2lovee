@@ -9,6 +9,7 @@
 //
 // Config (per project):
 //   schema       SQL text, run once per Worker start (CREATE TABLE IF NOT EXISTS ...)
+//   migrations   optional list of ALTER TABLE ... ADD COLUMN statements, run after the schema
 //   cookie       session cookie name
 //   rules        { table: { read, insert, update, delete, json, bool, relations, touch, readonly, beforeInsert } }
 //                read/update/delete: (ctx) => true | false | [sql, ...args]  (a row condition)
@@ -168,6 +169,10 @@ export function createEngine(cfg) {
     if (!ready) ready = (async () => {
       const stmts = [...splitSql(BASE_SCHEMA), ...splitSql(cfg.schema || '')];
       await env.DB.batch(stmts.map((s) => env.DB.prepare(s)));
+      // columns added after launch: ALTER TABLE ... ADD COLUMN fails once the column exists, so each runs alone
+      for (const m of cfg.migrations || []) {
+        try { await env.DB.prepare(m).run(); } catch (e) { if (!/duplicate column/i.test(String(e?.message || e))) throw e; }
+      }
     })().catch((e) => { ready = null; throw e; });
     return ready;
   }

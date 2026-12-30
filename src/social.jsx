@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
 import { db, run, useLoad, useDistances, away } from './lib'
-import { tell, ask, sure, celebrate } from './ui'
+import { tell, ask, sure, choose, celebrate } from './ui'
 import { Loading, Empty, Avatar, Icon } from './bits'
 
 // every photo a person has, main one first
@@ -12,6 +12,8 @@ function usePhotos(p) {
   const rest = got.id === p?.id ? got.urls : []
   return p?.photo_url ? [p.photo_url, ...rest.filter(u => u !== p.photo_url)] : rest
 }
+
+const interestsOf = p => Array.isArray(p.interests) ? p.interests : Array.isArray(p.tags) ? p.tags : []
 
 // one swipe card used by every section
 export function Deck({ items, onSwipe, no = 'Pass', yes = 'Like', detail, empty = "You've seen everyone for now." }) {
@@ -53,11 +55,13 @@ export function Deck({ items, onSwipe, no = 'Pass', yes = 'Like', detail, empty 
     {urls.length > 1 && <div className="bars" aria-hidden="true">{urls.map((u, k) => <i key={u} className={k === n ? 'on' : ''} />)}</div>}
     {!p.photo_url && <div className="letter" aria-hidden="true">{p.name[0]}</div>}
     <span className="stamp yes" aria-hidden="true">{yes}</span><span className="stamp no" aria-hidden="true">{no}</span>
-    <div className="shade"><b>{p.name}, {p.age}<span className="tick" title="Verified">✓</span></b><p>{detail ? detail(p) : p.area}</p>{open && <p>{p.bio}</p>}{p.tags?.length > 0 && <div className="chips">{p.tags.map(t => <span key={t}>{t}</span>)}</div>}</div>
+    <div className="shade"><b>{p.name}, {p.age}<span className="tick" title="Verified">✓</span></b><p>{detail ? detail(p) : p.area}</p>{p.looking_for && <p className="looking">{p.looking_for}</p>}{open && <p>{p.bio}</p>}{interestsOf(p).length > 0 && <div className="chips">{interestsOf(p).map(t => <span key={t}>{t}</span>)}</div>}</div>
   </div></div>
   <div className="actions"><button aria-label={no} title={no} onClick={() => act(false)}><Icon name="Pass" /></button><button aria-label="Details" title="Details" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="Details" /></button><button className="go" aria-label={yes} title={yes} onClick={() => act(true)}><Icon name={yes} /></button></div>
   <Safety id={p.id} done={() => setI(i + 1)} /></>
 }
+
+const REASONS = ['Fake profile or not the person in the photos', 'Asking for money, airtime or gifts', 'Rude, threatening or harassing', 'Sexual messages or photos I did not want', 'Looks under 18', 'Something else']
 
 export function Safety({ id, done, match }) {
   const unmatch = async () => {
@@ -65,10 +69,15 @@ export function Safety({ id, done, match }) {
     await run(db.rpc('unmatch', { p_match: match })); done?.()
   }
   const report = async () => {
-    const reason = await ask('What is wrong?')
-    if (!reason) return
+    const kind = await choose('What is wrong?', REASONS)
+    if (!kind) return
+    const more = await ask(kind === 'Something else' ? 'Tell us what happened' : 'Anything to add? (optional)')
+    if (more === null && kind === 'Something else') return
+    const reason = more ? `${kind}: ${more}`.slice(0, 1000) : kind
     const { data } = await db.auth.getUser()
-    await run(db.from('reports').insert({ reporter: data.user.id, target: id, reason })); tell('Report sent')
+    await run(db.from('reports').insert({ reporter: data.user.id, target: id, reason }))
+    await tell(match ? 'Report sent. We will look at it. You can also unmatch or block them.' : 'Report sent. We will look at it.')
+    if (!match) done?.()
   }
   const block = async () => {
     if (!await sure('Block this person?')) return
@@ -89,9 +98,7 @@ function Invite() {
 
 export function Discover({ me }) {
   const { km, turnOn } = useDistances(), on = km?.[me.id] !== undefined
-  const [list] = useLoad(async () => {
-    return run(db.rpc('feed'))
-  })
+  const [list] = useLoad(() => run(db.rpc('feed')), [], 'feed:' + me.id)
   // nearest first; people with no location come last
   const near = list && (on ? [...list].sort((a, b) => (km[a.id] ?? 1e9) - (km[b.id] ?? 1e9)) : list)
   return <><div className="top"><h1>Discover</h1>{on && <span className="chip">Nearest first</span>}</div>
@@ -100,6 +107,22 @@ export function Discover({ me }) {
     const match = await run(db.rpc('swipe', { p_to: p.id, p_kind: 'date', p_liked: liked }))
     if (match) await celebrate(p.name)
   }} />}</>
+}
+
+// last message seen in each chat, per member, kept on this device
+const readKey = uid => 'read:' + uid
+export const readMap = uid => { try { return JSON.parse(localStorage.getItem(readKey(uid))) || {} } catch { return {} } }
+const markRead = (uid, chat, msgId) => { try { const m = readMap(uid); if ((m[chat] || 0) < msgId) { m[chat] = msgId; localStorage.setItem(readKey(uid), JSON.stringify(m)) } } catch {} }
+
+const day = d => { const t = new Date(), y = new Date(t); y.setDate(t.getDate() - 1); return d.toDateString() === t.toDateString() ? 'Today' : d.toDateString() === y.toDateString() ? 'Yesterday' : d.toLocaleDateString('en-NG', { weekday: 'short', day: 'numeric', month: 'short' }) }
+const clock = d => d.toLocaleTimeString('en-NG', { hour: 'numeric', minute: '2-digit' })
+export const when = iso => { if (!iso) return ''; const d = new Date(iso), t = day(d); return t === 'Today' ? clock(d) : t }
+// a time line when the day changes or after a 30 minute gap
+const stampFor = (m, prev) => {
+  if (!m.created_at) return null
+  const d = new Date(m.created_at), p = prev?.created_at && new Date(prev.created_at)
+  if (p && d.toDateString() === p.toDateString() && d - p < 30 * 60e3) return null
+  return `${day(d)}, ${clock(d)}`
 }
 
 export function Chat({ me, column, id, back, person, note, view }) {
@@ -112,19 +135,27 @@ export function Chat({ me, column, id, back, person, note, view }) {
     const ch = db.channel(`${column}-${id}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `${column}=eq.${id}` }, load).subscribe()
     return () => { db.removeChannel(ch) }
   }, [column, id])
-  useEffect(() => { if (list.length) end.current?.scrollIntoView({ block: 'nearest' }) }, [list.length])
+  useEffect(() => {
+    if (list.length) end.current?.scrollIntoView({ block: 'nearest' })
+    const top = Math.max(0, ...list.map(m => Number(m.id) || 0))
+    if (column === 'match_id' && top) markRead(me.id, id, top)
+  }, [list.length])
   const post = async body => {
     const temp = { id: 'sending' + Date.now(), sender: me.id, body }
     setList(l => [...l, temp]); setText('')
-    try { await run(db.from('messages').insert({ [column]: id, sender: me.id, body })); fetchAll() }
-    catch { setList(l => l.filter(m => m !== temp)); setText(body) }
+    const { error } = await db.from('messages').insert({ [column]: id, sender: me.id, body })
+    if (!error) return fetchAll()
+    setList(l => l.filter(m => m !== temp)); setText(body)
+    // the other person unmatched or blocked, or this account lost its check
+    if (error.status === 403 || /security policy/.test(error.message)) { await tell('This chat has ended. You can no longer send messages here.'); back() }
+    else tell(error.message === 'Failed to fetch' ? 'Message not sent. Check your connection and try again.' : error.message)
   }
   const send = e => { e.preventDefault(); if (text.trim()) post(text.trim()) }
   const starters = column === 'match_id' ? ['Hi, how is your day?', 'What do you do for fun?'] : ['I am on my way', 'Where exactly should we meet?']
   const tips = column === 'match_id' && !list.some(m => m.sender === me.id)
   return <><div className="chathead"><button onClick={back}>Back</button>{person ? <button className="peek" onClick={view}><Avatar p={person} /><span><b>{person.name}</b><small>{note ? `${note} · ` : ''}View profile</small></span></button> : <b>Task chat</b>}</div>
     <div className="thread">{tips && <div className="box safety"><b>Stay safe</b><ul><li>Never send money, airtime or card details.</li><li>Meet in a busy public place and tell a friend where you are.</li><li>Some people use dating apps to set others up. Never send private pictures.</li><li>Report anyone who pressures you.</li></ul></div>}{list.length === 0 && <div className="starters">{starters.map(t => <button key={t} onClick={() => post(t)}>{t}</button>)}</div>}
-      {list.map(m => <div key={m.id} className={'msg' + (m.sender === me.id ? ' mine' : '')}>{m.body}</div>)}<div ref={end} /></div>
+      {list.map((m, i) => { const t = stampFor(m, list[i - 1]); return <div key={m.id} className="line">{t && <p className="when">{t}</p>}<div className={'msg' + (m.sender === me.id ? ' mine' : '') + (String(m.id).startsWith('sending') ? ' sending' : '')}>{m.body}</div></div> })}<div ref={end} /></div>
     <form className="composer" onSubmit={send}><input aria-label="Message" value={text} onChange={e => setText(e.target.value)} placeholder="Message" maxLength="2000" /><button className="go">Send</button></form></>
 }
 
@@ -133,7 +164,9 @@ function Person({ p, km, back }) {
   return <><div className="chathead"><button onClick={back}>Back to chat</button></div>
     <div className="portrait adire" style={first ? { backgroundImage: `url("${first}")` } : {}} role="img" aria-label={`Photo of ${p.name}`}>{!first && <span>{p.name[0]}</span>}</div>
     <h1>{p.name}, {p.age}</h1><p className="soft">{[p.area, away(km)].filter(Boolean).join(' · ')}</p>
+    {p.looking_for && <p className="looking">{p.looking_for}</p>}
     <p className="bio">{p.bio || `${p.name} has not written a bio yet.`}</p>
+    {interestsOf(p).length > 0 && <div className="chips solid">{interestsOf(p).map(t => <span key={t}>{t}</span>)}</div>}
     {more.map(u => <img key={u} className="more" src={u} alt={`Another photo of ${p.name}`} loading="lazy" />)}</>
 }
 
@@ -142,13 +175,20 @@ export function Messages({ me }) {
   const [list, reload] = useLoad(async () => {
     const m = await run(db.from('matches').select())
     const ids = m.map(x => x.a === me.id ? x.b : x.a)
-    const [people, msgs] = m.length ? await Promise.all([run(db.from('profiles').select('id,name,photo_url,age,bio,area').in('id', ids)), run(db.from('messages').select().in('match_id', m.map(x => x.id)).order('id'))]) : [[], []]
-    return m.map(x => ({ id: x.id, person: people.find(p => p.id === (x.a === me.id ? x.b : x.a)), last: msgs.filter(y => y.match_id === x.id).at(-1) })).filter(x => x.person)
+    const [people, msgs] = m.length ? await Promise.all([run(db.from('profiles').select('id,name,photo_url,age,bio,area,looking_for,interests').in('id', ids)), run(db.from('messages').select().in('match_id', m.map(x => x.id)).order('id'))]) : [[], []]
+    const rows = m.map(x => ({ id: x.id, person: people.find(p => p.id === (x.a === me.id ? x.b : x.a)), last: msgs.filter(y => y.match_id === x.id).at(-1) })).filter(x => x.person)
+    // new matches first (newest on top), then chats with the latest message on top
+    return [...rows.filter(x => !x.last).sort((a, b) => b.id - a.id), ...rows.filter(x => x.last).sort((a, b) => b.last.id - a.last.id)]
   }, [open], 'messages:' + me.id)
+  // new matches and messages show up on the list without leaving the tab
+  useEffect(() => { if (open) return; const t = setInterval(() => { if (!document.hidden) reload() }, 15000); return () => clearInterval(t) }, [open, reload])
   if (open && viewing) return <><Person p={open.person} km={km?.[open.person.id]} back={() => setViewing(false)} />
     <Safety id={open.person.id} match={open.id} done={() => { setViewing(false); setOpen(null); reload() }} /></>
   if (open) return <><Chat view={() => setViewing(true)} me={me} column="match_id" id={open.id} person={open.person} note={away(km?.[open.person.id])} back={() => setOpen(null)} />
     <Safety id={open.person.id} match={open.id} done={() => { setOpen(null); reload() }} /></>
+  const read = readMap(me.id)
+  const unread = x => x.last ? x.last.sender !== me.id && x.last.id > (read[x.id] || 0) : !(x.id in read)
+  const openChat = x => { if (!x.last) markRead(me.id, x.id, 0.5); setOpen(x) }
   return <><h1>Messages</h1>{!list && <Loading />}{list?.length === 0 && <Empty><p>No matches yet. Keep swiping in Discover.</p></Empty>}
-    {list?.map(x => <button key={x.id} className="box person" onClick={() => setOpen(x)}><Avatar p={x.person} /><span className="grow"><b>{x.person.name}</b>{km?.[x.person.id] != null && <em>{away(km[x.person.id])}</em>}<small>{x.last ? x.last.body : 'New match. Say hello.'}</small></span></button>)}</>
+    {list?.map(x => <button key={x.id} className={'box person' + (unread(x) ? ' unread' : '')} onClick={() => openChat(x)}><Avatar p={x.person} /><span className="grow"><b>{x.person.name}{x.last && <time>{when(x.last.created_at)}</time>}</b>{km?.[x.person.id] != null && <em>{away(km[x.person.id])}</em>}<small>{x.last ? (x.last.sender === me.id ? 'You: ' : '') + x.last.body : 'New match. Say hello.'}</small></span>{unread(x) && <i className="pip" aria-label="Unread" />}</button>)}</>
 }

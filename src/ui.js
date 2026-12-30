@@ -15,6 +15,20 @@ export const tell = m => box(m)
 export const ask = m => box(m, { input: true, cancel: true })
 export const sure = m => box(m, { cancel: true })
 
+// a list of choices; resolves to the one picked, or null
+export function choose(message, options) {
+  return new Promise(done => {
+    const d = document.createElement('dialog'), p = document.createElement('p'), list = document.createElement('div')
+    p.textContent = message; list.className = 'choices'
+    const end = v => { d.close(); d.remove(); done(v) }
+    for (const o of options) { const b = document.createElement('button'); b.textContent = o; b.onclick = () => end(o); list.append(b) }
+    const row = document.createElement('div'), c = document.createElement('button')
+    row.className = 'row'; c.textContent = 'Cancel'; c.onclick = () => end(null); row.append(c)
+    d.append(p, list, row); d.oncancel = () => { d.remove(); done(null) }
+    document.body.append(d); d.showModal()
+  })
+}
+
 export function celebrate(name) {
   return new Promise(done => {
     const d = document.createElement('dialog')

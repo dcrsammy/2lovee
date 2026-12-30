@@ -74,3 +74,7 @@ export function useDistances() {
   const turnOff = async () => { await run(db.rpc('set_location', { p_lat: null, p_lng: null })); await reload() }
   return { km, turnOn, turnOff }
 }
+
+// the same lists the server accepts (worker/config.js)
+export const LOOKING_FOR = ['Something serious', 'Something casual', 'New friends', 'Not sure yet']
+export const INTERESTS = ['Music', 'Afrobeats', 'Football', 'Movies', 'Food', 'Cooking', 'Travel', 'Fashion', 'Fitness', 'Dancing', 'Reading', 'Tech', 'Business', 'Art', 'Gaming', 'Faith', 'Nightlife', 'Nature']

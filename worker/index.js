@@ -74,14 +74,31 @@ async function webhook(request, env) {
   return new Response('ok');
 }
 
+// Profile photos never change at the same address, so Cloudflare's edge keeps a copy for a day
+// and most photos load without touching the database. (The edge cache works on a custom
+// domain; on workers.dev it is skipped and photos come from D1 as before.)
+async function cachedPhoto(request, env, ctx) {
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const hit = cache && await cache.match(request).catch(() => null);
+  if (hit) return hit;
+  const res = await engine.serveFile(request, env);
+  if (cache && res.ok) {
+    const copy = new Response(res.clone().body, res);
+    copy.headers.set('cache-control', 'public, max-age=86400');
+    ctx?.waitUntil(cache.put(request, copy).catch(() => {}));
+  }
+  return res;
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
     if (!p.startsWith('/api/')) return env.ASSETS.fetch(request);
     const { jar, apply } = cookieJar(request);
     try {
       if (p.startsWith('/api/d1/')) return apply(await engine.handleApi(request, env, jar));
+      if (p.startsWith('/api/files/photos/') && request.method === 'GET') return await cachedPhoto(request, env, ctx);
       if (p.startsWith('/api/files/') && request.method === 'GET') return await engine.serveFile(request, env);
       if ((p === '/api/auth/confirm' || p === '/api/auth/recover') && request.method === 'GET') {
         const { redirect } = await engine.authLink(request, env, jar);

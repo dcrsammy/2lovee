@@ -27,6 +27,14 @@ It copies every table, the member accounts and all files (photos, selfies, creat
 - `worker/index.js`: the Worker. Serves the app, the database API, files, email links, `pay` and the Paystack webhook.
 - `src/d1.js`: the browser client the app uses (same calls as Supabase's). New chat messages are checked every few seconds instead of being pushed.
 
+## Launch must-haves (Dec 30 branch `launch-must-haves`)
+- Inbox: new matches first, then chats by latest message, times, unread dots per chat; chat shows day and time lines; sending to an ended chat says so.
+- Report with a reason list (fake profile, asking for money, harassment, unwanted sexual content, looks under 18, other) and an optional note.
+- Blocked list with Unblock, Pause my profile, Looking for and up to 5 interests (shown on cards).
+- A step-by-step verification screen for new members that updates itself while the selfie waits; admins get a dot on Admin when selfies wait.
+- Speed: polling stops while the app is in the background; Discover keeps its last list while it refreshes; photos are cached at Cloudflare's edge on a custom domain.
+- New columns (`looking_for`, `interests`, `paused`) are added to the live database automatically on first use (`migrations` in `worker/schema.js`).
+
 ## What is not built yet
 - Automatic ID checks. You approve ID and selfie by hand in the Admin tab.
 - Phone OTP. Sign-in is by email; phone needs a paid SMS provider.

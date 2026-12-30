@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS profiles (
   suspended INTEGER NOT NULL DEFAULT 0, creator_paid_until TEXT,
   price INTEGER NOT NULL DEFAULT 1000 CHECK (price BETWEEN 100 AND 500000), category TEXT DEFAULT '',
   subaccount TEXT, gender TEXT CHECK (gender IN ('woman', 'man')),
+  looking_for TEXT, interests TEXT, paused INTEGER NOT NULL DEFAULT 0,
   created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE TABLE IF NOT EXISTS private (
@@ -98,3 +99,11 @@ CREATE TABLE IF NOT EXISTS locations (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 `;
+
+// Added after the first launch. A database made before these columns existed gets them here;
+// a new database already has them from the tables above, so these are skipped.
+export const migrations = [
+  "ALTER TABLE profiles ADD COLUMN looking_for TEXT",
+  "ALTER TABLE profiles ADD COLUMN interests TEXT",
+  "ALTER TABLE profiles ADD COLUMN paused INTEGER NOT NULL DEFAULT 0",
+];
