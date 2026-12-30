@@ -15,8 +15,9 @@ async function call(path, body, method = 'POST', raw) {
     const out = await res.json().catch(() => ({ error: { message: `HTTP ${res.status}` } }));
     if (!res.ok || out.error) return { data: null, error: { message: out.error?.message || `HTTP ${res.status}`, code: out.error?.code, status: res.status }, count: null };
     return { data: out.data ?? null, error: null, count: out.count ?? null };
-  } catch {
-    return { data: null, error: { message: 'Failed to fetch' }, count: null };
+  } catch (e) {
+    // the request never got an answer: no connection, or the browser could not send it
+    return { data: null, error: { message: 'Failed to fetch', network: true, detail: e?.message }, count: null };
   }
 }
 const list = (v) => (Array.isArray(v) ? v : String(v).replace(/^\(|\)$/g, '').split(',').map((s) => s.trim().replace(/^"|"$/g, '')));

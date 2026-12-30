@@ -33,12 +33,23 @@ async function shrink(file, max) {
     return blob && blob.size < file.size ? new File([blob], 'photo.jpg', { type: 'image/jpeg' }) : file
   } catch { return file }
 }
+const SHOWN = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+const pause = ms => new Promise(r => setTimeout(r, ms))
 export async function upload(bucket, uid, file) {
   if (!file.type.startsWith('image/') || file.size > 15e6) { tell('Use an image under 15 MB'); throw new Error('bad file') }
   file = await shrink(file, bucket === 'ids' ? 1600 : 1080) // IDs stay larger so they can be read
+  // a phone format the browser could not convert (often HEIC) would show as a broken picture
+  if (!SHOWN.includes(file.type)) { tell('This photo format cannot be shown on 2lovee. Choose a JPG or PNG photo, or take a new one with the camera.'); throw new Error('bad file') }
   if (file.size > 5e6) { tell('That picture is too large. Try another one.'); throw new Error('bad file') }
-  const path = `${uid}/${crypto.randomUUID()}.${file.type === 'image/jpeg' ? 'jpg' : file.name.split('.').pop()}`
-  await run(db.storage.from(bucket).upload(path, file))
+  // read the photo first: a picture kept in the cloud (Google Photos, iCloud) can fail here, which looks like a network error
+  let body
+  try { body = new Blob([await file.arrayBuffer()], { type: file.type }) }
+  catch { tell('We could not open that photo on your phone. If it is stored online (Google Photos or iCloud), download it to your phone first, or take a new photo.'); throw new Error('unreadable') }
+  const path = `${uid}/${(crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2))}.${file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1]}`
+  let r = await db.storage.from(bucket).upload(path, body)
+  if (r.error?.network) { await pause(1500); r = await db.storage.from(bucket).upload(path, body) } // one retry on a dropped connection
+  if (r.error?.network) { tell(`The photo did not send (${r.error.detail || 'connection lost'}). Check your connection and try again. If you opened 2lovee from a link inside another app, open it in Chrome or Safari instead.`); throw new Error('network') }
+  if (r.error && !(r.error.status === 409)) { tell(r.error.message); throw r.error } // 409: the first try did arrive
   return path
 }
 export async function pay(kind, target, after) {
