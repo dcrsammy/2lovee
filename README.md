@@ -35,12 +35,15 @@ It copies every table, the member accounts and all files (photos, selfies, creat
 - Speed: polling stops while the app is in the background; Discover keeps its last list while it refreshes; photos are cached at Cloudflare's edge on a custom domain.
 - New columns (`looking_for`, `interests`, `paused`) are added to the live database automatically on first use (`migrations` in `worker/schema.js`).
 
+## Push alerts
+New matches and messages wake members' phones through browser push (`worker/push.js`, `public/sw.js`). Nothing to set up: the Worker makes its own VAPID key pair on first use and keeps it in D1. Pushes carry no text; the service worker asks `/api/d1/rpc/push_latest` what to show, and alerts name who matched or messaged, never what they wrote. Messages in the same chat within a minute buzz once. Members turn alerts on after their first match, from a prompt in Messages, or in Profile. On iPhone it works once 2lovee is added to the Home Screen (iOS 16.4 or later).
+
 ## What is not built yet
 - Automatic ID checks. You approve ID and selfie by hand in the Admin tab.
 - Phone OTP. Sign-in is by email; phone needs a paid SMS provider.
 - Holding money until a job is done. Paystack splits it at payment time. Refunds are done by hand in the Paystack dashboard.
 - Auto-renewing subscriptions (each payment buys 30 days), tips, boosts, premium tier.
-- Push, SMS and email alerts. A panic alert only shows in the Admin tab: nobody is paged.
+- SMS alerts. A panic alert only shows in the Admin tab: nobody is paged.
 - Image scanning, chat photos and voice notes.
 - Terms and privacy policy text. Get these written before real users upload IDs.
 

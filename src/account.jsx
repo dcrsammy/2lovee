@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { db, run, pay, soft, useDistances, useLoad, LOOKING_FOR, INTERESTS } from './lib'
 import Photos from './photos'
 import Selfie from './selfie'
 import Legal from './legal'
 import { tell, ask, sure } from './ui'
 import { Avatar } from './bits'
+import { pushState, turnOnPush, turnOffPush, pushText } from './push'
 
 const form = fn => e => { e.preventDefault(); fn(Object.fromEntries(new FormData(e.target))) }
 
@@ -86,6 +87,22 @@ function About({ me, reload }) {
     <button className="go">Save</button></form>
 }
 
+function Alerts() {
+  const [state, setState] = useState(null), [busy, setBusy] = useState(false)
+  const look = () => pushState().then(setState).catch(() => setState('unsupported'))
+  useEffect(() => { look() }, [])
+  if (!state) return null
+  const flip = async () => {
+    setBusy(true)
+    try { if (state === 'on') await turnOffPush(); else if (!await turnOnPush()) tell('Alerts could not be turned on. Check that notifications are allowed for this site.') }
+    catch { tell('Alerts could not be changed. Try again.') }
+    finally { setBusy(false); look() }
+  }
+  return <div className="box"><b>Alerts on this phone {state === 'on' ? 'are on' : 'are off'}</b>
+    <p className="soft">{pushText[state] || 'We tell you about new matches and messages. Alerts never show what a message says.'}</p>
+    {(state === 'on' || state === 'off') && <button className={state === 'on' ? '' : 'go'} disabled={busy} onClick={flip}>{state === 'on' ? 'Turn off' : 'Turn on'}</button>}</div>
+}
+
 function Blocked() {
   const [list, reload] = useLoad(() => run(db.rpc('my_blocks')))
   if (!list?.length) return null
@@ -124,6 +141,7 @@ export function Profile({ me, priv, reload }) {
       <button className="go">Save</button></form>
     {km && <div className="box"><b>Location {sharing ? 'is on' : 'is off'}</b><p className="soft">People only see how far away you are, never where you are.</p>
       <button className={sharing ? '' : 'go'} onClick={sharing ? turnOff : turnOn}>{sharing ? 'Turn off' : 'Turn on'}</button></div>}
+    <Alerts />
     <About me={me} reload={reload} />
     <form onSubmit={save} className="box"><b>Name, bio and area</b>
       <input name="name" defaultValue={me.name} required />

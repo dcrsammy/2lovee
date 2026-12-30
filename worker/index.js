@@ -96,6 +96,8 @@ export default {
     const p = url.pathname;
     if (!p.startsWith('/api/')) return env.ASSETS.fetch(request);
     const { jar, apply } = cookieJar(request);
+    // the same bindings, plus a way to finish work (like push alerts) after the reply has gone
+    env = { ...env, waitUntil: (p) => ctx?.waitUntil(p) };
     try {
       if (p.startsWith('/api/d1/')) return apply(await engine.handleApi(request, env, jar));
       if (p.startsWith('/api/files/photos/') && request.method === 'GET') return await cachedPhoto(request, env, ctx);

@@ -11,7 +11,7 @@
 //   schema       SQL text, run once per Worker start (CREATE TABLE IF NOT EXISTS ...)
 //   migrations   optional list of ALTER TABLE ... ADD COLUMN statements, run after the schema
 //   cookie       session cookie name
-//   rules        { table: { read, insert, update, delete, json, bool, relations, touch, readonly, beforeInsert } }
+//   rules        { table: { read, insert, update, delete, json, bool, relations, touch, readonly, beforeInsert, afterInsert } }
 //                read/update/delete: (ctx) => true | false | [sql, ...args]  (a row condition)
 //                insert: (ctx, row) => true | false (may be async)
 //                Leave one out and only admins may do it.
@@ -344,6 +344,8 @@ export function createEngine(cfg) {
       const res = await env.DB.batch(stmts);
       const out = [];
       res.forEach((r) => (r.results || []).forEach((x) => out.push(fromDb(x, rule))));
+      // side effects after a saved insert (for example an alert); a failure here never undoes the insert
+      if (rule.afterInsert) { try { await rule.afterInsert(ctx, out); } catch (e) { console.error(e); } }
       return { data: out };
     }
 

@@ -7,6 +7,7 @@ import { Discover, Messages } from './social'
 import { Creators, Concierge } from './market'
 import Admin from './admin'
 import { Icon, Loading, Empty } from './bits'
+import { registerWorker } from './push'
 import './style.css'
 
 function App() {
@@ -71,7 +72,8 @@ function Home({ uid }) {
       db.from('private').select().eq('id', uid).maybeSingle()])
     return { p: p.data, s: s.data }
   }, [uid])
-  const [tab, setTab] = useState('Discover')
+  // a tapped alert opens the app at ?tab=Messages
+  const [tab, setTab] = useState(() => { const t = new URLSearchParams(location.search).get('tab'); if (t) history.replaceState(null, '', location.pathname); return t === 'Messages' ? t : 'Discover' })
   // if location is on and already allowed, refresh it when the app opens
   useEffect(() => {
     Promise.all([db.rpc('distances'), navigator.permissions?.query({ name: 'geolocation' })])
@@ -104,4 +106,5 @@ function Demo() {
     <option value="admin">Demo: you are the admin</option><option value="new">Demo: sign up as a new person</option><option value="reset">Start the demo over</option></select></div><App /></>
 }
 
+if (!isDemo) registerWorker()
 createRoot(document.getElementById('root')).render(isDemo ? <Demo /> : <App />)

@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { db, run, useLoad, useDistances, away } from './lib'
 import { tell, ask, sure, choose, celebrate } from './ui'
 import { Loading, Empty, Avatar, Icon } from './bits'
+import { pushState, turnOnPush, pushAsked, markPushAsked, pushText } from './push'
 
 // every photo a person has, main one first
 function usePhotos(p) {
@@ -96,6 +97,27 @@ function Invite() {
   return <><b className="end">That's everyone for now</b>New people join all the time, so check back soon.<br /><button className="go invite" onClick={share}>Invite a friend</button></>
 }
 
+// right after a first match is the moment alerts make sense, so ask then (once per device)
+async function offerAlerts(name) {
+  if (pushAsked()) return
+  const state = await pushState().catch(() => 'unsupported')
+  if (state !== 'off' && state !== 'install') return
+  markPushAsked()
+  if (state === 'install') return tell(pushText.install)
+  if (await sure(`Get an alert on this phone when ${name} messages you, or when you have a new match?`)) {
+    if (!await turnOnPush().catch(() => false)) tell('Alerts could not be turned on. You can try again in Profile.')
+  }
+}
+
+function AlertsAsk({ show }) {
+  const [state, setState] = useState(null)
+  useEffect(() => { if (show && !pushAsked()) pushState().then(setState).catch(() => {}) }, [show])
+  if (!show || state !== 'off') return null
+  const later = () => { markPushAsked(); setState('done') }
+  const on = async () => { markPushAsked(); setState(await turnOnPush().catch(() => false) ? 'on' : 'off'); }
+  return <div className="ask"><span>Get an alert when someone messages you.</span><div className="row"><button onClick={later}>Not now</button><button className="go" onClick={on}>Turn on</button></div></div>
+}
+
 export function Discover({ me }) {
   const { km, turnOn } = useDistances(), on = km?.[me.id] !== undefined
   const [list] = useLoad(() => run(db.rpc('feed')), [], 'feed:' + me.id)
@@ -105,7 +127,7 @@ export function Discover({ me }) {
     {km && !on && <div className="ask"><span>See how far people are from you.</span><button className="go" onClick={turnOn}>Turn on location</button></div>}
     {!near ? <Loading /> : <Deck key={on} empty={<Invite />} items={near} detail={p => [p.area, away(km?.[p.id])].filter(Boolean).join(' · ')} onSwipe={async (p, liked) => {
     const match = await run(db.rpc('swipe', { p_to: p.id, p_kind: 'date', p_liked: liked }))
-    if (match) await celebrate(p.name)
+    if (match) { await celebrate(p.name); await offerAlerts(p.name) }
   }} />}</>
 }
 
@@ -189,6 +211,6 @@ export function Messages({ me }) {
   const read = readMap(me.id)
   const unread = x => x.last ? x.last.sender !== me.id && x.last.id > (read[x.id] || 0) : !(x.id in read)
   const openChat = x => { if (!x.last) markRead(me.id, x.id, 0.5); setOpen(x) }
-  return <><h1>Messages</h1>{!list && <Loading />}{list?.length === 0 && <Empty><p>No matches yet. Keep swiping in Discover.</p></Empty>}
+  return <><h1>Messages</h1><AlertsAsk show={list?.length > 0} />{!list && <Loading />}{list?.length === 0 && <Empty><p>No matches yet. Keep swiping in Discover.</p></Empty>}
     {list?.map(x => <button key={x.id} className={'box person' + (unread(x) ? ' unread' : '')} onClick={() => openChat(x)}><Avatar p={x.person} /><span className="grow"><b>{x.person.name}{x.last && <time>{when(x.last.created_at)}</time>}</b>{km?.[x.person.id] != null && <em>{away(km[x.person.id])}</em>}<small>{x.last ? (x.last.sender === me.id ? 'You: ' : '') + x.last.body : 'New match. Say hello.'}</small></span>{unread(x) && <i className="pip" aria-label="Unread" />}</button>)}</>
 }
