@@ -118,14 +118,34 @@ function AlertsAsk({ show }) {
   return <div className="ask"><span>Get an alert when someone messages you.</span><div className="row"><button onClick={later}>Not now</button><button className="go" onClick={on}>Turn on</button></div></div>
 }
 
-export function Discover({ me }) {
+const DISTANCES = [['', 'Any distance'], ['5', 'Within 5 km'], ['10', 'Within 10 km'], ['25', 'Within 25 km'], ['50', 'Within 50 km'], ['100', 'Within 100 km']]
+
+// Tinder-style filters on Discover; they save to the same settings as Profile > Who you see
+function Filters({ me, priv, on, done, close }) {
+  const save = async e => {
+    e.preventDefault()
+    const f = Object.fromEntries(new FormData(e.target))
+    await run(db.rpc('set_prefs', { p_seek: f.seek, p_min: +f.min, p_max: +f.max, ...(on && { p_max_km: f.km ? +f.km : null }) }))
+    done()
+  }
+  return <form className="box filters" onSubmit={save}><b>Who you see</b>
+    <label>Show me<select name="seek" defaultValue={priv?.seek ?? (me.gender === 'woman' ? 'men' : 'women')}><option value="women">Women</option><option value="men">Men</option><option value="both">Both</option></select></label>
+    <div className="pair"><label>Age from<input name="min" type="number" min="18" max="99" defaultValue={priv?.age_min ?? 18} required /></label><label>To<input name="max" type="number" min="18" max="99" defaultValue={priv?.age_max ?? 99} required /></label></div>
+    <label>Distance<select name="km" defaultValue={priv?.max_km ?? ''} disabled={!on}>{DISTANCES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>{!on && <small>Turn on location to filter by distance.</small>}</label>
+    <div className="row"><button type="button" onClick={close}>Cancel</button><button className="go">Show people</button></div></form>
+}
+
+export function Discover({ me, priv, reload }) {
   const { km, turnOn } = useDistances(), on = km?.[me.id] !== undefined
-  const [list] = useLoad(() => run(db.rpc('feed')), [], 'feed:' + me.id)
+  const [filtering, setFiltering] = useState(false)
+  const [list, refresh] = useLoad(() => run(db.rpc('feed')), [], 'feed:' + me.id)
+  const [round, setRound] = useState(0)
   // nearest first; people with no location come last
   const near = list && (on ? [...list].sort((a, b) => (km[a.id] ?? 1e9) - (km[b.id] ?? 1e9)) : list)
-  return <><div className="top"><h1>Discover</h1>{on && <span className="chip">Nearest first</span>}</div>
+  return <><div className="top"><h1>Discover</h1><span className="row tight">{on && <span className="chip">{priv?.max_km ? `Within ${priv.max_km} km` : 'Nearest first'}</span>}<button className="icon" aria-label="Filters" title="Filters" aria-expanded={filtering} onClick={() => setFiltering(!filtering)}><Icon name="Filter" /></button></span></div>
+    {filtering && <Filters me={me} priv={priv} on={on} close={() => setFiltering(false)} done={async () => { setFiltering(false); await reload?.(); await refresh(); setRound(r => r + 1) }} />}
     {km && !on && <div className="ask"><span>See how far people are from you.</span><button className="go" onClick={turnOn}>Turn on location</button></div>}
-    {!near ? <Loading /> : <Deck key={on} empty={<Invite />} items={near} detail={p => [p.area, away(km?.[p.id])].filter(Boolean).join(' · ')} onSwipe={async (p, liked) => {
+    {!near ? <Loading /> : <Deck key={`${on}-${round}`} empty={<Invite />} items={near} detail={p => [p.area, away(km?.[p.id])].filter(Boolean).join(' · ')} onSwipe={async (p, liked) => {
     const match = await run(db.rpc('swipe', { p_to: p.id, p_kind: 'date', p_liked: liked }))
     if (match) { await celebrate(p.name); await offerAlerts(p.name) }
   }} />}</>

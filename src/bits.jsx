@@ -7,6 +7,7 @@ const paths = {
   Creators: 'M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6-5.300-3-5.3 3 1.2-6L3.400 9.300l6-.7Z',
   Concierge: 'M5 8h14l-1 12H6ZM9 8V6a3 3 0 0 1 6 0v2',
   Messages: 'M4 5h16v11H9l-5 4Z',
+  Filter: 'M4 6h16M7 12h10M10 18h4',
   Profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c1-4 4-6 8-6s7 2 8 6',
   Admin: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6ZM9 12l2 2 4-4',
 }
