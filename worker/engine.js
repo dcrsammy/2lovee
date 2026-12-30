@@ -152,7 +152,9 @@ export function createEngine(cfg) {
   const mailer = (env) => {
     if (cfg.mail) return cfg.mail;
     const from = env.MAIL_FROM || env.EMAIL_FROM || cfg.mailFrom;
-    return env.RESEND_API_KEY && from ? resendMail(from) : null;
+    const send = env.RESEND_API_KEY && from ? resendMail(from) : null;
+    // every email says which app it is from, so it isn't taken for spam
+    return send && cfg.appName ? (e, m) => send(e, { ...m, subject: `${cfg.appName}: ${m.subject}`, text: `${m.text}\n\n${cfg.appName}` }) : send;
   };
   const siteBase = (ctx) => String(cfg.siteUrl?.(ctx.env) || ctx.env.SITE_URL || ctx.origin || '').replace(/\/$/, '');
   async function emailLink(ctx, userId, kind, extra = {}) {

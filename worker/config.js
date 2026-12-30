@@ -55,6 +55,7 @@ export const config = {
   schema,
   migrations,
   cookie: 'lovee_session',
+  appName: '2lovee',
   async isAdmin(ctx) {
     return !!(await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND is_admin = 1').bind(ctx.user.id).first());
   },
