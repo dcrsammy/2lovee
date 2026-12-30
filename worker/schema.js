@@ -98,6 +98,17 @@ CREATE TABLE IF NOT EXISTS locations (
   shared INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+  created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS push_subs_user_idx ON push_subs (user_id);
+CREATE TABLE IF NOT EXISTS push_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+  title TEXT NOT NULL, body TEXT NOT NULL, tag TEXT NOT NULL, url TEXT NOT NULL DEFAULT '/',
+  created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS push_notes_user_idx ON push_notes (user_id, id);
 `;
 
 // Added after the first launch. A database made before these columns existed gets them here;

@@ -3,6 +3,7 @@
 // arguments, so the app's calls are unchanged).
 import { createEngine, DbError } from './engine.js';
 import { schema, migrations } from './schema.js';
+import { alert, later, vapid, okEndpoint } from './push.js';
 
 const fail = (m) => { throw new DbError(m, 'P0001'); };
 const now = () => new Date().toISOString();
@@ -83,6 +84,15 @@ export const config = {
     messages: {
       read: (ctx) => (ctx.user ? [`match_id IN (${IN_MATCH}) OR task_id IN (${IN_TASK})`, ...u5(ctx.user.id), ctx.user.id] : false),
       insert: async (ctx, row) => !!ctx.user && row.sender === ctx.user.id && (await meOk(ctx)) && (await inThread(ctx, row.match_id ?? null, row.task_id ?? null)),
+      // a push alert to the other person in the chat
+      afterInsert: (ctx, rows) => later(ctx, async () => {
+        for (const m of rows) {
+          if (m.match_id == null) continue;
+          const x = await ctx.db.prepare('SELECT CASE WHEN a = ? THEN b ELSE a END AS other FROM matches WHERE id = ? AND ended_at IS NULL').bind(m.sender, m.match_id).first();
+          const who = await ctx.db.prepare('SELECT name FROM profiles WHERE id = ?').bind(m.sender).first();
+          if (x?.other && who) await alert(ctx.env, x.other, { title: who.name, body: `${who.name} sent you a message`, tag: `chat-${m.match_id}`, url: '/?tab=Messages' });
+        }
+      }),
     },
     posts: {
       read: (ctx) => (ctx.user ? ['creator = ? OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.member = ? AND s.creator = posts.creator AND s.until > ?)', ctx.user.id, ctx.user.id, now()] : false),
@@ -158,7 +168,12 @@ export const config = {
       await ctx.db.prepare('INSERT INTO swipes (from_id, to_id, kind, liked) VALUES (?, ?, ?, ?) ON CONFLICT (from_id, to_id, kind) DO UPDATE SET liked = excluded.liked').bind(u, p_to, p_kind, p_liked ? 1 : 0).run();
       if (p_kind === 'date' && p_liked && (await ctx.db.prepare("SELECT 1 FROM swipes WHERE from_id = ? AND to_id = ? AND kind = 'date' AND liked = 1").bind(p_to, u).first())) {
         const [a, b] = u < p_to ? [u, p_to] : [p_to, u];
-        await ctx.db.prepare('INSERT INTO matches (a, b) VALUES (?, ?) ON CONFLICT (a, b) DO NOTHING').bind(a, b).run();
+        const made = await ctx.db.prepare('INSERT INTO matches (a, b) VALUES (?, ?) ON CONFLICT (a, b) DO NOTHING RETURNING id').bind(a, b).first();
+        // the person who liked first hears about it; the one swiping now sees the match on screen
+        if (made) {
+          const who = await ctx.db.prepare('SELECT name FROM profiles WHERE id = ?').bind(u).first();
+          await later(ctx, () => alert(ctx.env, p_to, { title: "It's a match", body: `You and ${who?.name || 'someone'} liked each other. Say hello.`, tag: 'match', url: '/?tab=Messages' }));
+        }
         return !!(await ctx.db.prepare('SELECT 1 FROM matches WHERE a = ? AND b = ? AND ended_at IS NULL').bind(a, b).first());
       }
       return false;
@@ -273,6 +288,23 @@ export const config = {
     async unblock(ctx, { p_id }) {
       const u = need(ctx);
       await ctx.db.prepare('DELETE FROM blocks WHERE blocker = ? AND blocked = ?').bind(u, String(p_id || '')).run();
+    },
+
+    // push alerts on this device: keep or drop its push address
+    async push_subscribe(ctx, { p_endpoint }) {
+      const u = need(ctx);
+      if (!okEndpoint(String(p_endpoint || ''))) fail('This browser does not support alerts');
+      await ctx.db.prepare('INSERT INTO push_subs (endpoint, user_id) VALUES (?, ?) ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id').bind(String(p_endpoint), u).run();
+    },
+    async push_unsubscribe(ctx, { p_endpoint }) {
+      const u = need(ctx);
+      await ctx.db.prepare('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?').bind(String(p_endpoint || ''), u).run();
+    },
+    async push_key(ctx) { return (await vapid(ctx.env)).pub; },
+    // what the service worker shows when a push arrives: the newest alert of the last 15 minutes
+    async push_latest(ctx) {
+      const u = need(ctx);
+      return await ctx.db.prepare('SELECT title, body, tag, url FROM push_notes WHERE user_id = ? AND created_at > ? ORDER BY id DESC LIMIT 1').bind(u, new Date(Date.now() - 15 * 60e3).toISOString()).first();
     },
 
     // unmatch hides the chat from both people but keeps it, so it can still be reviewed if someone reports
