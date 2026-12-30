@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { db, run, pay, soft, useDistances } from './lib'
+import { db, run, pay, soft, useDistances, useLoad, LOOKING_FOR, INTERESTS } from './lib'
 import Photos from './photos'
 import Selfie from './selfie'
 import Legal from './legal'
-import { tell, ask } from './ui'
+import { tell, ask, sure } from './ui'
 import { Avatar } from './bits'
 
 const form = fn => e => { e.preventDefault(); fn(Object.fromEntries(new FormData(e.target))) }
@@ -72,6 +72,27 @@ export function Onboard({ done }) {
     <button className="go">Continue</button></form></main>
 }
 
+function About({ me, reload }) {
+  const [picked, setPicked] = useState(Array.isArray(me.interests) ? me.interests : [])
+  const toggle = t => setPicked(l => l.includes(t) ? l.filter(x => x !== t) : l.length < 5 ? [...l, t] : (tell('Pick up to 5'), l))
+  const save = form(async f => {
+    await run(db.rpc('set_about', { p_looking_for: f.looking_for || null, p_interests: picked }))
+    tell('Saved'); reload()
+  })
+  return <form onSubmit={save} className="box"><b>About you</b>
+    <label>Looking for<select name="looking_for" defaultValue={me.looking_for || ''}><option value="">Prefer not to say</option>{LOOKING_FOR.map(x => <option key={x}>{x}</option>)}</select></label>
+    <span className="soft">Interests (up to 5)</span>
+    <div className="pick">{INTERESTS.map(t => <button type="button" key={t} aria-pressed={picked.includes(t)} onClick={() => toggle(t)}>{t}</button>)}</div>
+    <button className="go">Save</button></form>
+}
+
+function Blocked() {
+  const [list, reload] = useLoad(() => run(db.rpc('my_blocks')))
+  if (!list?.length) return null
+  const undo = async p => { if (await sure(`Unblock ${p.name}? They can see you in Discover again, and any match you had comes back.`)) { await run(db.rpc('unblock', { p_id: p.id })); reload() } }
+  return <div className="box"><b>People you blocked</b>{list.map(p => <div key={p.id} className="row spread"><span className="who-line"><Avatar p={p} />{p.name}</span><button onClick={() => undo(p)}>Unblock</button></div>)}</div>
+}
+
 export function Profile({ me, priv, reload }) {
   const { km, turnOn, turnOff } = useDistances(), sharing = km?.[me.id] !== undefined
   const save = form(async f => {
@@ -103,7 +124,8 @@ export function Profile({ me, priv, reload }) {
       <button className="go">Save</button></form>
     {km && <div className="box"><b>Location {sharing ? 'is on' : 'is off'}</b><p className="soft">People only see how far away you are, never where you are.</p>
       <button className={sharing ? '' : 'go'} onClick={sharing ? turnOff : turnOn}>{sharing ? 'Turn off' : 'Turn on'}</button></div>}
-    <form onSubmit={save} className="box">
+    <About me={me} reload={reload} />
+    <form onSubmit={save} className="box"><b>Name, bio and area</b>
       <input name="name" defaultValue={me.name} required />
       <textarea name="bio" defaultValue={me.bio} placeholder="Bio" maxLength="300" />
       <input name="area" defaultValue={me.area} placeholder="Your town or area, e.g. Ikole" />
@@ -112,6 +134,9 @@ export function Profile({ me, priv, reload }) {
       <button className="go">Save</button></form>
     {!soft && me.is_creator && <div className="box">{feeOk ? <p>Creator listing paid until {new Date(me.creator_paid_until).toDateString()}</p>
       : <button className="go" onClick={() => pay('creator_fee', null, reload)}>Pay monthly creator fee</button>}</div>}
+    {me.verified && <div className="box"><b>{me.paused ? 'Your profile is paused' : 'Take a break'}</b><p className="soft">{me.paused ? 'Nobody new sees you in Discover. Your matches can still message you.' : 'Pause to stop showing in Discover. Your matches and chats stay.'}</p>
+      <button className={me.paused ? 'go' : ''} onClick={async () => { await run(db.rpc('set_paused', { p_paused: !me.paused })); reload() }}>{me.paused ? 'Show me again' : 'Pause my profile'}</button></div>}
+    <Blocked />
     <button onClick={() => db.auth.signOut()}>Log out</button>
     <div className="quiet"><button className="danger" onClick={erase}>Delete my account</button></div></>
 }

@@ -72,11 +72,18 @@ const enc = (path) => String(path).split('/').map(encodeURIComponent).join('/');
 // looks for new rows every few seconds (D1 has no push), and calls cb for each one it can see.
 function makeChannel(from) {
   const subs = [];
-  let timer = null;
+  let timer = null, tick = () => {};
   const ch = {
     on(_type, opts, cb) { subs.push({ table: opts.table, filter: opts.filter, cb, last: null }); return ch; },
     subscribe(status) {
-      const tick = async () => {
+      let busy = false;
+      tick = async () => {
+        // nothing is checked while the app is in the background; it catches up when opened again
+        if (busy || (typeof document !== 'undefined' && document.hidden)) return;
+        busy = true;
+        try { await look(); } finally { busy = false; }
+      };
+      const look = async () => {
         for (const s of subs) {
           let q = from(s.table).select('*').order('id', { ascending: false }).limit(s.last === null ? 1 : 50);
           const m = s.filter && String(s.filter).match(/^([a-z_][a-z0-9_]*)=eq\.(.+)$/i);
@@ -90,11 +97,12 @@ function makeChannel(from) {
         }
       };
       tick();
-      timer = setInterval(tick, 4000);
+      timer = setInterval(tick, 3000);
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', tick);
       if (typeof status === 'function') status('SUBSCRIBED');
       return ch;
     },
-    unsubscribe() { clearInterval(timer); return Promise.resolve('ok'); }
+    unsubscribe() { clearInterval(timer); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', tick); return Promise.resolve('ok'); }
   };
   return ch;
 }

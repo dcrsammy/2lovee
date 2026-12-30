@@ -41,6 +41,29 @@ function useUnread(uid, looking) {
   return fresh
 }
 
+// what an unverified member still has to do, in order
+function VerifyGate({ p, s, go, reload }) {
+  const pending = s?.status === 'pending'
+  useEffect(() => { if (!pending) return; const t = setInterval(() => { if (!document.hidden) reload() }, 20000); return () => clearInterval(t) }, [pending, reload])
+  const steps = [['Add a clear photo of your face', !!p.photo_url], ['Take a selfie copying the pose we show you', pending], ['We check your selfie against your photos', false]]
+  return <><h1>{pending ? 'Almost there' : 'Get verified to start'}</h1>
+    <p>{pending ? 'We are checking your selfie now. Once it is approved you can swipe and chat. This page updates by itself.' : 'Everyone on 2lovee is checked, so you only meet real people. It takes two minutes.'}</p>
+    {s?.status === 'rejected' && <p className="note">Your last selfie was not approved{s.reason ? `: ${s.reason}` : ''}. Please take a new one.</p>}
+    <ol className="steps">{steps.map(([t, ok], i) => <li key={t} className={ok ? 'done' : i === steps.findIndex(x => !x[1]) ? 'now' : ''}>{t}</li>)}</ol>
+    {!pending && <button className="go" onClick={go}>{p.photo_url ? 'Take my selfie' : 'Add my photo'}</button>}</>
+}
+
+// admins see a dot on Admin when selfies wait for a check
+function usePending(isAdmin) {
+  const [n, set] = useState(0)
+  useEffect(() => {
+    if (!isAdmin) return
+    const look = () => { if (!document.hidden) db.from('private').select('id').eq('status', 'pending').then(r => set(r.data?.length || 0)) }
+    look(); const t = setInterval(look, 60000); return () => clearInterval(t)
+  }, [isAdmin])
+  return n
+}
+
 function Home({ uid }) {
   const [me, reload] = useLoad(async () => {
     const [p, s] = await Promise.all([
@@ -55,6 +78,7 @@ function Home({ uid }) {
       .then(([r, p]) => { if (p?.state === 'granted' && r.data?.some(x => x.id === uid)) locate() }).catch(() => {})
   }, [uid])
   const fresh = useUnread(uid, tab === 'Messages')
+  const waiting = usePending(!!me?.p?.is_admin)
   if (!me) return <main><Loading /></main>
   if (!me.p) return <Onboard done={reload} />
   const { p, s } = me
@@ -67,11 +91,10 @@ function Home({ uid }) {
     : { Discover, Creators, Concierge, Messages, Profile, Admin }[tab]
   return <>
     <main key={tab}>
-      {locked ? <><h1>Verify to continue</h1><p>Your account must be checked before you can swipe, chat or book.</p>
-        <button className="go" onClick={() => setTab('Profile')}>Go to verification</button></>
+      {locked ? <VerifyGate p={p} s={s} reload={reload} go={() => setTab('Profile')} />
         : <Page me={p} priv={s} reload={reload} />}
     </main>
-    <nav className="tabs">{tabs.map(t => <button key={t} aria-pressed={t === tab} onClick={() => { setTab(t); reload() }}><Icon name={t} />{t}{t === 'Messages' && fresh && <i className="dot" aria-label="new" />}</button>)}</nav>
+    <nav className="tabs">{tabs.map(t => <button key={t} aria-pressed={t === tab} onClick={() => { setTab(t); reload() }}><Icon name={t} />{t}{((t === 'Messages' && fresh) || (t === 'Admin' && waiting > 0)) && <i className="dot" aria-label={t === 'Admin' ? `${waiting} to verify` : 'new'} />}</button>)}</nav>
   </>
 }
 

@@ -2,7 +2,7 @@
 // level security policies, and the rpc functions replace the SQL functions (same names and
 // arguments, so the app's calls are unchanged).
 import { createEngine, DbError } from './engine.js';
-import { schema } from './schema.js';
+import { schema, migrations } from './schema.js';
 
 const fail = (m) => { throw new DbError(m, 'P0001'); };
 const now = () => new Date().toISOString();
@@ -42,13 +42,18 @@ const yearsSince = (dob) => {
   if (n.getUTCMonth() < d.getUTCMonth() || (n.getUTCMonth() === d.getUTCMonth() && n.getUTCDate() < d.getUTCDate())) y--;
   return y;
 };
-const PROFILE_BOOLS = ['verified', 'is_creator', 'is_concierge', 'is_admin', 'suspended'];
-const asProfile = (p) => { for (const c of PROFILE_BOOLS) if (c in p) p[c] = !!p[c]; return p; };
+const PROFILE_BOOLS = ['verified', 'is_creator', 'is_concierge', 'is_admin', 'suspended', 'paused'];
+const asList = (v) => { try { const a = JSON.parse(v); return Array.isArray(a) ? a : []; } catch { return []; } };
+const asProfile = (p) => { for (const c of PROFILE_BOOLS) if (c in p) p[c] = !!p[c]; if ('interests' in p) p.interests = asList(p.interests); return p; };
+// what members can pick on their profile (kept short so cards stay readable)
+export const LOOKING_FOR = ['Something serious', 'Something casual', 'New friends', 'Not sure yet'];
+export const INTERESTS = ['Music', 'Afrobeats', 'Football', 'Movies', 'Food', 'Cooking', 'Travel', 'Fashion', 'Fitness', 'Dancing', 'Reading', 'Tech', 'Business', 'Art', 'Gaming', 'Faith', 'Nightlife', 'Nature'];
 const own = (ctx, path) => !!ctx.user && String(path).startsWith(ctx.user.id + '/');
 const photoUrl = (path) => `/api/files/photos/${String(path).split('/').map(encodeURIComponent).join('/')}`;
 
 export const config = {
   schema,
+  migrations,
   cookie: 'lovee_session',
   async isAdmin(ctx) {
     return !!(await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND is_admin = 1').bind(ctx.user.id).first());
@@ -59,8 +64,10 @@ export const config = {
       read: (ctx) => (ctx.user ? [`id = ? OR (${ME_OK} AND verified = 1 AND suspended = 0 AND NOT ${BLOCKED('profiles.id')})`, ctx.user.id, ctx.user.id, ctx.user.id, ctx.user.id] : false),
       update: (ctx) => (ctx.user ? ['id = ?', ctx.user.id] : false),
       // members can only change these: name, bio, area, price, category
-      readonly: ['id', 'photo_url', 'age', 'verified', 'is_creator', 'is_concierge', 'is_admin', 'suspended', 'creator_paid_until', 'subaccount', 'gender', 'created_at'],
+      // looking_for, interests and paused change through set_about and set_paused, which check the values
+      readonly: ['id', 'photo_url', 'age', 'verified', 'is_creator', 'is_concierge', 'is_admin', 'suspended', 'creator_paid_until', 'subaccount', 'gender', 'created_at', 'looking_for', 'interests', 'paused'],
       bool: PROFILE_BOOLS,
+      json: ['interests'],
     },
     private: { read: (ctx) => (ctx.user ? ['id = ?', ctx.user.id] : false), bool: ['wants_creator', 'wants_concierge'] },
     swipes: { read: (ctx) => (ctx.user ? ['from_id = ?', ctx.user.id] : false), bool: ['liked'] },
@@ -234,12 +241,37 @@ export const config = {
       const me = await ctx.db.prepare('SELECT p.*, x.seek, x.age_min, x.age_max FROM profiles p JOIN private x ON x.id = p.id WHERE p.id = ?').bind(u).first();
       if (!me || !me.verified || me.suspended) return [];
       const { results } = await ctx.db.prepare(`SELECT p.*, x.seek AS t_seek FROM profiles p JOIN private x ON x.id = p.id
-        WHERE p.id <> ? AND p.verified = 1 AND p.suspended = 0 AND p.photo_url IS NOT NULL
+        WHERE p.id <> ? AND p.verified = 1 AND p.suspended = 0 AND p.paused = 0 AND p.photo_url IS NOT NULL
           AND p.age BETWEEN ? AND ? AND ? BETWEEN x.age_min AND x.age_max
           AND NOT ${BLOCKED('p.id')}
           AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.from_id = ? AND s.to_id = p.id AND s.kind = 'date')
         ORDER BY p.created_at DESC LIMIT 1500`).bind(u, me.age_min, me.age_max, me.age, u, u, u).all();
       return results.filter((p) => wants(me.seek, me.gender, p.gender) && wants(p.t_seek, p.gender, me.gender)).slice(0, 500).map((p) => { delete p.t_seek; return asProfile(p); });
+    },
+
+    // what you are looking for and up to 5 interests, from the lists above
+    async set_about(ctx, { p_looking_for = null, p_interests = [] }) {
+      const u = need(ctx);
+      if (p_looking_for != null && p_looking_for !== '' && !LOOKING_FOR.includes(p_looking_for)) fail('Pick what you are looking for from the list');
+      const list = [...new Set(Array.isArray(p_interests) ? p_interests : [])];
+      if (list.length > 5) fail('Pick up to 5 interests');
+      if (list.some((x) => !INTERESTS.includes(x))) fail('Pick interests from the list');
+      await ctx.db.prepare('UPDATE profiles SET looking_for = ?, interests = ? WHERE id = ?').bind(p_looking_for || null, JSON.stringify(list), u).run();
+    },
+    // a paused profile leaves Discover; matches can still chat
+    async set_paused(ctx, { p_paused }) {
+      const u = need(ctx);
+      await ctx.db.prepare('UPDATE profiles SET paused = ? WHERE id = ?').bind(p_paused ? 1 : 0, u).run();
+    },
+    // the people you blocked, with just enough to recognise them
+    async my_blocks(ctx) {
+      const u = need(ctx);
+      const { results } = await ctx.db.prepare('SELECT p.id, p.name, p.photo_url FROM blocks b JOIN profiles p ON p.id = b.blocked WHERE b.blocker = ? ORDER BY p.name').bind(u).all();
+      return results;
+    },
+    async unblock(ctx, { p_id }) {
+      const u = need(ctx);
+      await ctx.db.prepare('DELETE FROM blocks WHERE blocker = ? AND blocked = ?').bind(u, String(p_id || '')).run();
     },
 
     // unmatch hides the chat from both people but keeps it, so it can still be reviewed if someone reports
