@@ -43,6 +43,11 @@ const yearsSince = (dob) => {
   if (n.getUTCMonth() < d.getUTCMonth() || (n.getUTCMonth() === d.getUTCMonth() && n.getUTCDate() < d.getUTCDate())) y--;
   return y;
 };
+const kmBetween = (lat1, lng1, lat2, lng2) => {
+  const r = (d) => (d * Math.PI) / 180;
+  const h = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lng2 - lng1) / 2) ** 2;
+  return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+};
 const PROFILE_BOOLS = ['verified', 'is_creator', 'is_concierge', 'is_admin', 'suspended', 'paused'];
 const asList = (v) => { try { const a = JSON.parse(v); return Array.isArray(a) ? a : []; } catch { return []; } };
 const asProfile = (p) => { for (const c of PROFILE_BOOLS) if (c in p) p[c] = !!p[c]; if ('interests' in p) p.interests = asList(p.interests); return p; };
@@ -244,8 +249,15 @@ export const config = {
       const r = await ctx.db.prepare('UPDATE profiles SET gender = ? WHERE id = ? AND gender IS NULL RETURNING id').bind(p_gender, u).first();
       if (!r) fail('Gender is already set. Email us if it is wrong.');
     },
-    async set_prefs(ctx, { p_seek, p_min, p_max }) {
+    // p_max_km is optional: left out keeps the current distance; null means any distance
+    async set_prefs(ctx, args) {
+      const { p_seek, p_min, p_max } = args;
       const u = need(ctx);
+      if ('p_max_km' in args) {
+        const km = args.p_max_km == null ? null : Math.round(+args.p_max_km);
+        if (km != null && !(km >= 1 && km <= 500)) fail('Pick a distance between 1 and 500 km');
+        await ctx.db.prepare('UPDATE private SET max_km = ? WHERE id = ?').bind(km, u).run();
+      }
       if (p_min == null || p_max == null || p_min < 18 || p_max > 99 || p_min > p_max) fail('Pick ages between 18 and 99');
       if (!['men', 'women', 'both'].includes(p_seek)) fail('Choose who you want to see');
       await ctx.db.prepare('UPDATE private SET seek = ?, age_min = ?, age_max = ? WHERE id = ?').bind(p_seek, +p_min, +p_max, u).run();
@@ -254,15 +266,17 @@ export const config = {
     // who you can swipe: each wants the other's gender, inside both people's age ranges, not yet swiped
     async feed(ctx) {
       const u = need(ctx);
-      const me = await ctx.db.prepare('SELECT p.*, x.seek, x.age_min, x.age_max FROM profiles p JOIN private x ON x.id = p.id WHERE p.id = ?').bind(u).first();
+      const me = await ctx.db.prepare('SELECT p.*, x.seek, x.age_min, x.age_max, x.max_km, l.lat AS my_lat, l.lng AS my_lng FROM profiles p JOIN private x ON x.id = p.id LEFT JOIN locations l ON l.id = p.id AND l.shared = 1 WHERE p.id = ?').bind(u).first();
       if (!me || !me.verified || me.suspended) return [];
-      const { results } = await ctx.db.prepare(`SELECT p.*, x.seek AS t_seek FROM profiles p JOIN private x ON x.id = p.id
+      const { results } = await ctx.db.prepare(`SELECT p.*, x.seek AS t_seek, l.lat AS t_lat, l.lng AS t_lng FROM profiles p JOIN private x ON x.id = p.id LEFT JOIN locations l ON l.id = p.id AND l.shared = 1
         WHERE p.id <> ? AND p.verified = 1 AND p.suspended = 0 AND p.paused = 0 AND p.photo_url IS NOT NULL
           AND p.age BETWEEN ? AND ? AND ? BETWEEN x.age_min AND x.age_max
           AND NOT ${BLOCKED('p.id')}
           AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.from_id = ? AND s.to_id = p.id AND s.kind = 'date')
         ORDER BY p.created_at DESC LIMIT 1500`).bind(u, me.age_min, me.age_max, me.age, u, u, u).all();
-      return results.filter((p) => wants(me.seek, me.gender, p.gender) && wants(p.t_seek, p.gender, me.gender)).slice(0, 500).map((p) => { delete p.t_seek; return asProfile(p); });
+      // a distance limit applies when your location is on; people who have not shared theirs still show, last
+      const far = (p) => me.max_km != null && me.my_lat != null && p.t_lat != null && kmBetween(me.my_lat, me.my_lng, p.t_lat, p.t_lng) > me.max_km;
+      return results.filter((p) => wants(me.seek, me.gender, p.gender) && wants(p.t_seek, p.gender, me.gender) && !far(p)).slice(0, 500).map((p) => { delete p.t_seek; delete p.t_lat; delete p.t_lng; return asProfile(p); });
     },
 
     // what you are looking for and up to 5 interests, from the lists above

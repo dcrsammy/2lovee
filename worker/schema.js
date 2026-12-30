@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS private (
   status TEXT NOT NULL DEFAULT 'none' CHECK (status IN ('none','pending','approved','rejected')), reason TEXT,
   age_min INTEGER NOT NULL DEFAULT 18 CHECK (age_min BETWEEN 18 AND 99),
   age_max INTEGER NOT NULL DEFAULT 99 CHECK (age_max BETWEEN 18 AND 99),
-  pose TEXT, seek TEXT CHECK (seek IN ('men','women','both'))
+  pose TEXT, seek TEXT CHECK (seek IN ('men','women','both')),
+  max_km INTEGER
 );
 CREATE TABLE IF NOT EXISTS swipes (
   from_id TEXT REFERENCES profiles (id) ON DELETE CASCADE, to_id TEXT REFERENCES profiles (id) ON DELETE CASCADE,
@@ -117,4 +118,5 @@ export const migrations = [
   "ALTER TABLE profiles ADD COLUMN looking_for TEXT",
   "ALTER TABLE profiles ADD COLUMN interests TEXT",
   "ALTER TABLE profiles ADD COLUMN paused INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE private ADD COLUMN max_km INTEGER",
 ];
