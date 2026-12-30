@@ -106,5 +106,25 @@ function Demo() {
     <option value="admin">Demo: you are the admin</option><option value="new">Demo: sign up as a new person</option><option value="reset">Start the demo over</option></select></div><App /></>
 }
 
-if (!isDemo) registerWorker()
+// A Home Screen app can stay open for days, so it never picks up a new version by itself.
+// When the app comes back to the front (and every 10 minutes), check whether a newer build
+// is live and reload into it.
+function watchForUpdates() {
+  const mine = document.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute('src')
+  if (!mine) return
+  let last = 0
+  const check = async () => {
+    if (document.hidden || Date.now() - last < 60e3) return
+    last = Date.now()
+    try {
+      const html = await (await fetch('/', { cache: 'no-store' })).text()
+      const live = html.match(/src="(\/assets\/[^"]+\.js)"/)?.[1]
+      if (live && live !== mine) location.reload()
+    } catch {}
+  }
+  document.addEventListener('visibilitychange', check)
+  setInterval(check, 10 * 60e3)
+}
+
+if (!isDemo) { registerWorker(); watchForUpdates() }
 createRoot(document.getElementById('root')).render(isDemo ? <Demo /> : <App />)
