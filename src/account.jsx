@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { db, run, pay, soft, useDistances, useLoad, LOOKING_FOR, INTERESTS } from './lib'
+import { db, run, soft, useDistances, useLoad, LOOKING_FOR, INTERESTS } from './lib'
 import Photos from './photos'
 import Selfie from './selfie'
 import Legal from './legal'
@@ -57,7 +57,7 @@ export function ChooseGender({ done }) {
 
 export function Onboard({ done }) {
   const go = form(async f => {
-    await run(db.rpc('signup', { p_name: f.name, p_dob: f.dob, p_creator: !!f.creator, p_concierge: !!f.concierge }))
+    await run(db.rpc('signup', { p_name: f.name, p_dob: f.dob, p_creator: false, p_concierge: !!f.concierge }))
     await run(db.rpc('set_gender', { p_gender: f.gender }))
     await run(db.rpc('set_prefs', { p_seek: f.seek, p_min: 18, p_max: 99 }))
     done()
@@ -67,8 +67,7 @@ export function Onboard({ done }) {
     <label>Date of birth (18+ only)<input name="dob" type="date" required /></label>
     <Gender />
     <Seek />
-    {!soft && <><label><input type="checkbox" name="creator" />I want to be a creator</label>
-    <label><input type="checkbox" name="concierge" />I want to work as a concierge</label></>}
+    {!soft && <label><input type="checkbox" name="concierge" />I want to work as a concierge</label>}
     <label><input type="checkbox" required />I am 18 or older and accept the terms and privacy policy</label>
     <button className="go">Continue</button></form></main>
 }
@@ -113,7 +112,7 @@ function Blocked() {
 export function Profile({ me, priv, reload }) {
   const { km, turnOn, turnOff } = useDistances(), sharing = km?.[me.id] !== undefined
   const save = form(async f => {
-    await run(db.from('profiles').update({ name: f.name, bio: f.bio, area: f.area, category: f.category, price: +f.price }).eq('id', me.id))
+    await run(db.from('profiles').update({ name: f.name, bio: f.bio, area: f.area }).eq('id', me.id))
     tell('Saved'); reload()
   })
   const ages = form(async f => {
@@ -125,14 +124,10 @@ export function Profile({ me, priv, reload }) {
     if (word?.toUpperCase() !== 'DELETE') return
     const { error } = await db.rpc('delete_account')
     if (error) return tell(`We could not delete your account. Email ${import.meta.env.VITE_CONTACT || 'support'} and we will do it.`)
-    for (const bucket of ['photos', 'ids', 'media']) {
-      const { data } = await db.storage.from(bucket).list(me.id)
-      if (data?.length) await db.storage.from(bucket).remove(data.map(f => `${me.id}/${f.name}`))
-    }
+    // the server deletes the photos, selfies and creator files along with the account
     await tell('Your account is deleted.')
     db.auth.signOut({ scope: 'local' })
   }
-  const feeOk = new Date(me.creator_paid_until) > new Date()
   return <><div className="cover adire" /><div className="who"><Avatar big p={me} /><h1>{me.name}</h1><span className="chip">{me.verified ? 'Verified' : 'Not verified yet'}</span></div>
     <Photos me={me} changed={reload} />
     {!me.verified && <Selfie me={me} priv={priv} reload={reload} />}
@@ -147,11 +142,7 @@ export function Profile({ me, priv, reload }) {
       <input name="name" defaultValue={me.name} required />
       <textarea name="bio" defaultValue={me.bio} placeholder="Bio" maxLength="300" />
       <input name="area" defaultValue={me.area} placeholder="Your town or area, e.g. Ikole" />
-      <div hidden={soft}><input name="category" defaultValue={me.category} placeholder="Creator category, e.g. fashion" />
-      <label>Creator monthly price (₦)<input name="price" type="number" min="100" defaultValue={me.price} /></label></div>
       <button className="go">Save</button></form>
-    {!soft && me.is_creator && <div className="box">{feeOk ? <p>Creator listing paid until {new Date(me.creator_paid_until).toDateString()}</p>
-      : <button className="go" onClick={() => pay('creator_fee', null, reload)}>Pay monthly creator fee</button>}</div>}
     {me.verified && <div className="box"><b>{me.paused ? 'Your profile is paused' : 'Take a break'}</b><p className="soft">{me.paused ? 'Nobody new sees you in Discover. Your matches can still message you.' : 'Pause to stop showing in Discover. Your matches and chats stay.'}</p>
       <button className={me.paused ? 'go' : ''} onClick={async () => { await run(db.rpc('set_paused', { p_paused: !me.paused })); reload() }}>{me.paused ? 'Show me again' : 'Pause my profile'}</button></div>}
     <Blocked />

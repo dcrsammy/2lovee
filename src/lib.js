@@ -13,7 +13,7 @@ export const db = isDemo ? demo : createClient()
 // run a database call, show errors to the user
 export async function run(q) {
   const { data, error } = await q
-  if (error) { tell(error.message); throw error }
+  if (error) { tell(error.message); error.told = true; throw error }
   return data
 }
 const seen = new Map() // last result per key, shown at once while fresh data loads

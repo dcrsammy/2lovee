@@ -69,6 +69,9 @@ async function pay(request, env, jar) {
     if (!subaccount) return reply({ error: 'Creator has no payout account yet' }, 400);
     sale = { creator, item: kind === 'tip' ? null : Number(target) };
   } else return reply({ error: 'Unknown payment' }, 400);
+  // no payments between people who have blocked each other
+  const payee = sale?.creator ?? (kind === 'subscription' ? String(target) : null);
+  if (payee && await db.prepare('SELECT 1 FROM blocks WHERE (blocker = ? AND blocked = ?) OR (blocker = ? AND blocked = ?)').bind(ctx.user.id, payee, payee, ctx.user.id).first()) return reply({ error: 'Creator unavailable' }, 400);
 
   const reference = crypto.randomUUID();
   if (sale) await db.prepare('INSERT INTO sales (reference, payer, creator, kind, item, amount) VALUES (?, ?, ?, ?, ?, ?)').bind(reference, ctx.user.id, sale.creator, kind, sale.item, amount).run();

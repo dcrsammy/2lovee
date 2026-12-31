@@ -116,4 +116,6 @@ button.link{border:0;background:none;padding:4px 6px;font-size:12px;font-weight:
 .seepage{margin:6px 0;padding:6px 12px;font-size:13px}
 .composer.stack{flex-direction:column;align-items:stretch}.composer.stack textarea{margin:0}.composer.stack .row{margin:0}
 .locked.small{min-height:0;padding:12px;gap:6px}.locked button{margin-top:4px}.msg img{max-width:100%;border-radius:10px;display:block;margin-top:4px}.msg small{display:block;margin-top:4px;font-size:11px}
+/* tab rows with 4 or 5 choices scroll sideways on small phones instead of squashing the words */
+.seg{overflow-x:auto;scrollbar-width:none}.seg::-webkit-scrollbar{display:none}.seg button{flex:1 0 auto;white-space:nowrap;padding:9px 10px}
 

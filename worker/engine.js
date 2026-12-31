@@ -15,6 +15,7 @@
 //                read/update/delete: (ctx) => true | false | [sql, ...args]  (a row condition)
 //                insert: (ctx, row) => true | false (may be async)
 //                Leave one out and only admins may do it.
+//                ownOnly: { key, columns } hides those columns from everyone but the row's owner (row[key]) and admins
 //   rpc          { name: async (ctx, args) => result }   throw new Error('code') to fail
 //   isAdmin      async (ctx) => boolean
 //   onSignup     async (ctx, user, meta) => void        e.g. create the profile row
@@ -46,8 +47,9 @@ function toDb(v, c, rule) {
   }
   return v;
 }
-function fromDb(row, rule) {
+function fromDb(row, rule, ctx) {
   if (!row || !rule) return row;
+  if (rule.ownOnly && ctx && !ctx.isAdmin && row[rule.ownOnly.key] !== ctx.user?.id) for (const c of rule.ownOnly.columns) delete row[c];
   for (const c of rule.bool || []) if (c in row && row[c] !== null) row[c] = !!row[c];
   for (const c of rule.json || []) if (c in row && typeof row[c] === 'string') { try { row[c] = JSON.parse(row[c]); } catch { /* keep text */ } }
   for (const c of rule.hidden || []) delete row[c];
@@ -281,6 +283,8 @@ export function createEngine(cfg) {
     const action = q.action;
 
     if (action === 'select') {
+      // a column only its owner may see can't be used to pick rows either
+      if (rule.ownOnly && !ctx.isAdmin && JSON.stringify(q.filters || []).match(new RegExp(`"(${rule.ownOnly.columns.join('|')})[".]`))) throw new DbError('permission denied for that column', '42501', 403);
       if (!addRowCond(conds, args, cond(ctx, rule, 'read'))) return { data: [], count: 0 };
       const w = conds.length ? ` WHERE ${conds.join(' AND ')}` : '';
       let count = null;
@@ -297,7 +301,7 @@ export function createEngine(cfg) {
       let sql = `SELECT ${cols.join(', ')} FROM "${table}"${w}${order.length ? ' ORDER BY ' + order.join(', ') : ''}`;
       sql += ` LIMIT ${q.limit != null ? Math.max(0, Math.min(5000, Number(q.limit) | 0)) : 1000}`;
       if (q.offset) sql += ` OFFSET ${Math.max(0, Number(q.offset) | 0)}`;
-      const rows = (await env.DB.prepare(sql).bind(...args).all()).results.map((r) => fromDb(r, rule));
+      const rows = (await env.DB.prepare(sql).bind(...args).all()).results.map((r) => fromDb(r, rule, ctx));
       for (const e of embeds) {
         const rel = rule.relations[e.rel];
         const keys = [...new Set(rows.map((r) => r[rel.local]).filter((v) => v != null))];
@@ -343,7 +347,7 @@ export function createEngine(cfg) {
       if (!stmts.length) return { data: [] };
       const res = await env.DB.batch(stmts);
       const out = [];
-      res.forEach((r) => (r.results || []).forEach((x) => out.push(fromDb(x, rule))));
+      res.forEach((r) => (r.results || []).forEach((x) => out.push(fromDb(x, rule, ctx))));
       // side effects after a saved insert (for example an alert); a failure here never undoes the insert
       if (rule.afterInsert) { try { await rule.afterInsert(ctx, out); } catch (e) { console.error(e); } }
       return { data: out };
@@ -355,7 +359,7 @@ export function createEngine(cfg) {
       const w = ` WHERE ${conds.join(' AND ')}`;
       if (action === 'delete') {
         const { results } = await env.DB.prepare(`DELETE FROM "${table}"${w} RETURNING *`).bind(...args).all();
-        return { data: results.map((r) => fromDb(r, rule)) };
+        return { data: results.map((r) => fromDb(r, rule, ctx)) };
       }
       const vals = { ...(q.values || {}) };
       for (const c of rule.readonly || []) if (!ctx.isAdmin) delete vals[c];
@@ -364,7 +368,7 @@ export function createEngine(cfg) {
       if (!keys.length) return { data: [] };
       keys.forEach((k) => colName(info, k));
       const { results } = await env.DB.prepare(`UPDATE "${table}" SET ${keys.map((k) => `"${k}" = ?`).join(', ')}${w} RETURNING *`).bind(...keys.map((k) => toDb(vals[k], k, rule)), ...args).all();
-      return { data: results.map((r) => fromDb(r, rule)) };
+      return { data: results.map((r) => fromDb(r, rule, ctx)) };
     }
     throw new DbError('Unknown action', 'PGRST000');
   }

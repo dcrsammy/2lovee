@@ -119,6 +119,17 @@ CREATE TABLE IF NOT EXISTS dms (
 );
 CREATE INDEX IF NOT EXISTS dms_pair_idx ON dms (creator, member, id);
 CREATE INDEX IF NOT EXISTS posts_creator_idx ON posts (creator, id);
+-- lookups the app makes often (subscriber counts, picture checks, inboxes, dashboards)
+CREATE INDEX IF NOT EXISTS subs_creator_idx ON subscriptions (creator, until);
+CREATE INDEX IF NOT EXISTS posts_media_idx ON posts (media_path);
+CREATE INDEX IF NOT EXISTS dms_member_idx ON dms (member, id);
+CREATE INDEX IF NOT EXISTS dms_media_idx ON dms (media_path);
+CREATE INDEX IF NOT EXISTS sales_creator_idx ON sales (creator, status);
+CREATE INDEX IF NOT EXISTS payments_target_idx ON payments (kind, target);
+CREATE INDEX IF NOT EXISTS photos_user_idx ON photos (user_id);
+CREATE INDEX IF NOT EXISTS matches_b_idx ON matches (b);
+CREATE INDEX IF NOT EXISTS tasks_status_idx ON tasks (status);
+CREATE INDEX IF NOT EXISTS reports_status_idx ON reports (status);
 CREATE TABLE IF NOT EXISTS push_subs (
   endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
   created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))

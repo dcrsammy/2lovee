@@ -32,7 +32,7 @@ export function Creators({ me, reload }) {
     {view === 'Subscriptions' && <Subscriptions openPage={setOpen} />}
     {view === 'Chats' && <Chats open={setChat} />}
     {view === 'My page' && <MyPage me={me} reload={reload} />}
-    {view === 'Become a creator' && <Become reload={reload} />}</>
+    {view === 'Become a creator' && <Become reload={reload} done={() => setView('My page')} />}</>
 }
 
 function Card({ c, onClick }) {
@@ -97,9 +97,9 @@ export function CreatorChat({ me, creator, member, back }) {
       : <p className="note">Your subscription has ended. Subscribe again to keep chatting.</p>}</>
 }
 
-function Become({ reload }) {
+function Become({ reload, done }) {
   const [ok, setOk] = useState(false)
-  const go = async () => { await run(db.rpc('become_creator')); await tell('You are a creator. Set up your page in My page.'); reload?.() }
+  const go = async () => { await run(db.rpc('become_creator')); await tell('You are a creator. Set your price and post from My page.'); await reload?.(); done?.() }
   return <div className="box"><b>Earn from subscribers</b>
     <p className="soft">Post photos and updates. Subscribers pay you monthly to see them, and can send tips. You can also sell single posts and paid messages. 2lovee keeps a share of each payment, and listing your page has a monthly fee.</p>
     <b>Creator rules</b><ul className="rules">{RULES.map(r => <li key={r}>{r}</li>)}</ul>
