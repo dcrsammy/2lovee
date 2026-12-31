@@ -25,19 +25,21 @@ function cookieJar(request) {
 const reply = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
 // Starts a Paystack checkout. The amount is always worked out here, never taken from the browser.
+// a creator can take subscriptions, tips and sales while verified, not suspended and listed (fee paid, or an admin)
+const LISTED = 'SELECT price, subaccount, is_creator, (verified = 1 AND suspended = 0 AND (is_admin = 1 OR creator_paid_until > ?)) AS listed FROM profiles WHERE id = ?';
 async function pay(request, env, jar) {
   const url = new URL(request.url);
   if (request.headers.get('origin') && request.headers.get('origin') !== url.origin) return reply({ error: 'Cross-site request refused' }, 403);
   const ctx = await engine.client(env, jar, { origin: url.origin }).context();
   if (!ctx.user) return reply({ error: 'Log in' }, 401);
   if (!env.PAYSTACK_SECRET_KEY) return reply({ error: 'Payments are not set up yet' }, 503);
-  const { kind, target } = await request.json().catch(() => ({}));
+  const { kind, target, amount: tipAmount } = await request.json().catch(() => ({}));
   const db = env.DB;
-  let amount = 0, subaccount = null;
+  let amount = 0, subaccount = null, sale = null;
   if (kind === 'creator_fee') amount = Number(env.CREATOR_FEE || 2000);
   else if (kind === 'subscription') {
-    const c = await db.prepare('SELECT price, subaccount, is_creator, suspended FROM profiles WHERE id = ?').bind(String(target || '')).first();
-    if (!c?.is_creator || c.suspended) return reply({ error: 'Creator unavailable' }, 400);
+    const c = await db.prepare(LISTED).bind(new Date().toISOString(), String(target || '')).first();
+    if (!c?.is_creator || !c.listed || String(target) === ctx.user.id) return reply({ error: 'Creator unavailable' }, 400);
     amount = c.price; subaccount = c.subaccount;
     if (!subaccount) return reply({ error: 'Creator has no payout account yet' }, 400);
   } else if (kind === 'task') {
@@ -46,10 +48,31 @@ async function pay(request, env, jar) {
     const c = await db.prepare('SELECT subaccount FROM profiles WHERE id = ?').bind(t.concierge).first();
     amount = t.budget; subaccount = c?.subaccount ?? null;
     if (!subaccount) return reply({ error: 'Concierge has no payout account yet' }, 400);
+  } else if (kind === 'tip' || kind === 'unlock' || kind === 'dm') {
+    // one-off payments to a creator: a tip, one post, or one paid message
+    let creator = String(target || '');
+    if (kind === 'tip') amount = Math.round(Number(tipAmount));
+    else if (kind === 'unlock') {
+      const p = await db.prepare('SELECT creator, price FROM posts WHERE id = ? AND removed = 0 AND free = 0 AND price IS NOT NULL').bind(Number(target)).first();
+      if (!p) return reply({ error: 'This post is not for sale' }, 400);
+      if (await db.prepare('SELECT 1 FROM unlocks WHERE member = ? AND post_id = ?').bind(ctx.user.id, Number(target)).first()) return reply({ error: 'You already have this post' }, 400);
+      creator = p.creator; amount = p.price;
+    } else {
+      const m = await db.prepare('SELECT creator, price FROM dms WHERE id = ? AND member = ? AND sender = creator AND price IS NOT NULL AND paid = 0').bind(Number(target), ctx.user.id).first();
+      if (!m) return reply({ error: 'Nothing to pay for' }, 400);
+      creator = m.creator; amount = m.price;
+    }
+    const c = await db.prepare(LISTED).bind(new Date().toISOString(), creator).first();
+    if (!c?.is_creator || !c.listed || creator === ctx.user.id) return reply({ error: 'Creator unavailable' }, 400);
+    if (!(amount >= 100 && amount <= 500000)) return reply({ error: 'Amounts are between ₦100 and ₦500,000' }, 400);
+    subaccount = c.subaccount;
+    if (!subaccount) return reply({ error: 'Creator has no payout account yet' }, 400);
+    sale = { creator, item: kind === 'tip' ? null : Number(target) };
   } else return reply({ error: 'Unknown payment' }, 400);
 
   const reference = crypto.randomUUID();
-  await db.prepare('INSERT INTO payments (reference, payer, kind, target, amount) VALUES (?, ?, ?, ?, ?)').bind(reference, ctx.user.id, kind, target == null ? null : String(target), amount).run();
+  if (sale) await db.prepare('INSERT INTO sales (reference, payer, creator, kind, item, amount) VALUES (?, ?, ?, ?, ?, ?)').bind(reference, ctx.user.id, sale.creator, kind, sale.item, amount).run();
+  else await db.prepare('INSERT INTO payments (reference, payer, kind, target, amount) VALUES (?, ?, ?, ?, ?)').bind(reference, ctx.user.id, kind, target == null ? null : String(target), amount).run();
   const res = await fetch('https://api.paystack.co/transaction/initialize', {
     method: 'POST',
     headers: { authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}`, 'content-type': 'application/json' },

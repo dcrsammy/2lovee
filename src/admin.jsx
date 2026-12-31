@@ -32,7 +32,16 @@ export default function Admin() {
   }
   const act = async (w, id) => { await run(db.rpc('admin_act', { p_what: w, p_id: String(id) })); reload() }
   const drop = async id => { if (await sure('Remove this photo for good?')) { await removePhoto(id); setSeeing(null); reload() } }
-  const open = async r => setSeeing(seeing?.id === r.id ? null : { id: r.id, chat: await run(db.rpc('admin_chat', { p_report: r.id })) })
+  const open = async r => {
+    if (seeing?.id === r.id) return setSeeing(null)
+    if (r.post_id) {
+      const post = await run(db.rpc('admin_post', { p_id: r.post_id }))
+      const url = post?.media_path ? (await db.storage.from('media').createSignedUrl(post.media_path, 600)).data?.signedUrl : null
+      return setSeeing({ id: r.id, post: post && { ...post, url } })
+    }
+    setSeeing({ id: r.id, chat: await run(db.rpc('admin_chat', { p_report: r.id })) })
+  }
+  const postAct = async (w, r) => { await run(db.rpc('admin_act', { p_what: w, p_id: String(r.post_id) })); setSeeing(null); reload() }
   const clearIds = async () => {
     if (!await sure('Delete every government ID photo still stored? This cannot be undone.')) return
     const files = d.docs.map(x => x.id_path)
@@ -51,8 +60,13 @@ export default function Admin() {
       {gallery(shots(q.id))}
       <div className="row"><button className="go" onClick={() => decide(q, true)}>Approve</button><button className="danger" onClick={() => decide(q, false)}>Reject</button></div></div>)}
     <h2>Reports ({d.reports.length})</h2>{d.reports.map(r => <div key={r.id} className="box">{name(r.reporter)} about {r.target ? name(r.target) : 'a deleted account'}: {r.reason}{r.task_id && ` (task ${r.task_id})`}
-      <div className="row">{r.target && <button onClick={() => open(r)}>{seeing?.id === r.id ? 'Hide' : 'View'}</button>}{r.target && <button className="danger" onClick={() => act('suspend', r.target)}>Suspend</button>}<button onClick={() => act('close', r.id)}>Close</button></div>
-      {seeing?.id === r.id && person(r.target) && <><p><b>{name(r.target)}, {person(r.target).age}</b><br />{person(r.target).bio || 'No bio.'}</p>{gallery(shots(r.target))}
+      <div className="row">{(r.target || r.post_id) && <button onClick={() => open(r)}>{seeing?.id === r.id ? 'Hide' : r.post_id ? 'View post' : 'View'}</button>}{r.target && <button className="danger" onClick={() => act('suspend', r.target)}>Suspend</button>}<button onClick={() => act('close', r.id)}>Close</button></div>
+      {seeing?.id === r.id && 'post' in seeing && (seeing.post ? <div className="box cpost">
+        <p className="soft">{seeing.post.free ? 'Free post' : 'Subscribers only'}{seeing.post.removed ? ', taken down' : ''}, {new Date(seeing.post.created_at).toLocaleString()}</p>
+        {seeing.post.body && <p>{seeing.post.body}</p>}{seeing.post.url && <img src={seeing.post.url} alt="Reported post" />}
+        <div className="row">{seeing.post.removed ? <button onClick={() => postAct('restore_post', r)}>Put back</button> : <button className="danger" onClick={() => postAct('remove_post', r)}>Take post down</button>}</div>
+      </div> : <p className="soft">The creator already deleted this post.</p>)}
+      {seeing?.id === r.id && !('post' in seeing) && person(r.target) && <><p><b>{name(r.target)}, {person(r.target).age}</b><br />{person(r.target).bio || 'No bio.'}</p>{gallery(shots(r.target))}
         <h2>Their chat</h2>{seeing.chat.length === 0 ? <p className="soft">No messages between them.</p> : seeing.chat.map((m, i) => <p key={i}><b>{name(m.sender)}:</b> {m.body}</p>)}</>}</div>)}
     <h2>Suspended ({off.length})</h2>{off.map(p => <div key={p.id} className="box">{p.name}<div className="row"><button onClick={() => act('unsuspend', p.id)}>Lift suspension</button></div></div>)}
     <h2>Latest photos</h2>{gallery(d.photos.slice(0, 12))}

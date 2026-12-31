@@ -38,16 +38,23 @@ It copies every table, the member accounts and all files (photos, selfies, creat
 ## Push alerts
 New matches and messages wake members' phones through browser push (`worker/push.js`, `public/sw.js`). Nothing to set up: the Worker makes its own VAPID key pair on first use and keeps it in D1. Pushes carry no text; the service worker asks `/api/d1/rpc/push_latest` what to show, and alerts name who matched or messaged, never what they wrote. Messages in the same chat within a minute buzz once. Members turn alerts on after their first match, from a prompt in Messages, or in Profile. On iPhone it works once 2lovee is added to the Home Screen (iOS 16.4 or later).
 
+## Creators
+OnlyFans-style creator pages, minus porn (`src/creators.jsx`). There are no word filters or automatic blocking anywhere in Creators or chats: the line is the creator rules (no full nudity or sexual acts), enforced by member reports and admin takedown. Any verified member can become a creator after agreeing to the creator rules. A creator page has a cover, avatar, bio, subscriber count, Subscribe button (monthly price) and Tip, with Posts and Media tabs. Posts are free or subscriber-only; a subscriber-only post can also carry an unlock price for non-subscribers. Locked posts reach the browser with no text and no picture path, and the picture itself is refused unless the viewer subscribed or bought it. Subscribers can chat with the creator under Creators > Chats, and the creator can put a price on a message or photo. Listed creators carry a Creator badge in Discover.
+
+Money (Paystack, test key until you switch): subscriptions (30 days, no auto-renew), tips, unlocks and paid messages go through `/api/fn/pay` to the creator's Paystack subaccount. The platform share is set on each subaccount in Paystack (default shown in the dashboard is 20%, change with the `PLATFORM_CUT` variable so the dashboard matches). Creators also pay a monthly listing fee (`CREATOR_FEE`, default ₦2,000) to show in Explore and post; admins are exempt so you can test. Add each creator's subaccount code (ACCT_...) in Admin.
+
+Safety: members report a post from its Report button; the report lands in Admin with the post, where you take it down or put it back. Creator rules are in the Terms.
+
 ## What is not built yet
 - Automatic ID checks. You approve ID and selfie by hand in the Admin tab.
 - Phone OTP. Sign-in is by email; phone needs a paid SMS provider.
 - Holding money until a job is done. Paystack splits it at payment time. Refunds are done by hand in the Paystack dashboard.
-- Auto-renewing subscriptions (each payment buys 30 days), tips, boosts, premium tier.
+- Auto-renewing subscriptions (each payment buys 30 days), boosts, premium tier. Video posts.
 - SMS alerts. A panic alert only shows in the Admin tab: nobody is paged.
 - Image scanning, chat photos and voice notes.
 - Terms and privacy policy text. Get these written before real users upload IDs.
 
 ## Soft launch
-Set `VITE_CONTACT` in `.env`. Creators and Concierge show "Coming soon" unless `VITE_ALL=1`.
+Set `VITE_CONTACT` in `.env`. Concierge shows "Coming soon", and Creators shows it to everyone but admins, unless `VITE_ALL=1`.
 
 The old Supabase SQL and its tests are kept in `supabase/` and `test/` for reference.

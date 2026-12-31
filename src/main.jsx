@@ -4,7 +4,8 @@ import { db, useLoad, isDemo, soft, locate, recovering } from './lib'
 import { switchUser, reset } from './demo'
 import { Auth, Onboard, Profile, ChooseGender, NewPassword } from './account'
 import { Discover, Messages } from './social'
-import { Creators, Concierge } from './market'
+import { Concierge } from './market'
+import { Creators, goCreator } from './creators'
 import Admin from './admin'
 import { Icon, Loading, Empty } from './bits'
 import { registerWorker } from './push'
@@ -73,7 +74,9 @@ function Home({ uid }) {
     return { p: p.data, s: s.data }
   }, [uid])
   // a tapped alert opens the app at ?tab=Messages
-  const [tab, setTab] = useState(() => { const t = new URLSearchParams(location.search).get('tab'); if (t) history.replaceState(null, '', location.pathname); return t === 'Messages' ? t : 'Discover' })
+  const [tab, setTab] = useState(() => { const t = new URLSearchParams(location.search).get('tab'); if (t) history.replaceState(null, '', location.pathname); return ['Messages', 'Creators'].includes(t) ? t : 'Discover' })
+  // a Creator badge in Discover opens that creator's page
+  useEffect(() => { const go = e => { goCreator.id = e.detail; setTab('Creators') }; addEventListener('open-creator', go); return () => removeEventListener('open-creator', go) }, [])
   // if location is on and already allowed, refresh it when the app opens
   useEffect(() => {
     Promise.all([db.rpc('distances'), navigator.permissions?.query({ name: 'geolocation' })])
@@ -87,8 +90,9 @@ function Home({ uid }) {
   if (p.suspended) return <main><h1>Account suspended</h1><p>Contact support.</p></main>
   if (!p.gender) return <ChooseGender done={reload} />
   const tabs = ['Discover', 'Creators', 'Concierge', 'Messages', 'Profile', ...(p.is_admin ? ['Admin'] : [])]
-  const locked = !p.verified && !['Profile', 'Admin'].includes(tab) && !(soft && ['Creators', 'Concierge'].includes(tab))
-  const closed = soft && ['Creators', 'Concierge'].includes(tab)
+  // in the soft launch Creators is open to admins only, so it can be tried on the live site
+  const closed = soft && (tab === 'Concierge' || (tab === 'Creators' && !p.is_admin))
+  const locked = !p.verified && !['Profile', 'Admin'].includes(tab) && !closed
   const Page = closed ? () => <><h1>{tab}</h1><Empty><p>Coming soon. We are finishing safety checks and payments first.</p></Empty></>
     : { Discover, Creators, Concierge, Messages, Profile, Admin }[tab]
   return <>

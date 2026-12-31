@@ -52,9 +52,9 @@ export async function upload(bucket, uid, file) {
   if (r.error && !(r.error.status === 409)) { tell(r.error.message); throw r.error } // 409: the first try did arrive
   return path
 }
-export async function pay(kind, target, after) {
-  const { data, error } = await db.functions.invoke('pay', { body: { kind, target } })
-  if (error) return tell('Payment could not start. Check the pay function is deployed.')
+export async function pay(kind, target, after, extra = {}) {
+  const { data, error } = await db.functions.invoke('pay', { body: { kind, target, ...extra } })
+  if (error) return tell(error.message === 'Payments are not set up yet' ? 'Payments are not switched on yet.' : `Payment could not start: ${error.message}`)
   if (data.demo) { await tell('Demo payment successful. No money moved.'); return after?.() }
   location.href = data.url
 }
