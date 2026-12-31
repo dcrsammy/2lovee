@@ -77,8 +77,11 @@ export const config = {
 
   rules: {
     profiles: {
-      read: (ctx) => (ctx.user ? [`id = ? OR (${ME_OK} AND verified = 1 AND suspended = 0 AND NOT ${BLOCKED('profiles.id')})`, ctx.user.id, ctx.user.id, ctx.user.id, ctx.user.id] : false),
+      // a paused profile is seen only by its matches (and by the person they are in a concierge task with)
+      read: (ctx) => (ctx.user ? [`id = ? OR (${ME_OK} AND verified = 1 AND suspended = 0 AND NOT ${BLOCKED('profiles.id')} AND (paused = 0 OR EXISTS (SELECT 1 FROM matches mt WHERE mt.ended_at IS NULL AND ((mt.a = ? AND mt.b = profiles.id) OR (mt.b = ? AND mt.a = profiles.id))) OR EXISTS (SELECT 1 FROM tasks tk WHERE (tk.member = ? AND tk.concierge = profiles.id) OR (tk.concierge = ? AND tk.member = profiles.id))))`, ctx.user.id, ctx.user.id, ctx.user.id, ctx.user.id, ctx.user.id, ctx.user.id, ctx.user.id, ctx.user.id] : false),
       update: (ctx) => (ctx.user ? ['id = ?', ctx.user.id] : false),
+      // payout codes, listing dates and who is an admin stay between the member and 2lovee
+      ownOnly: { key: 'id', columns: ['subaccount', 'creator_paid_until', 'is_admin'] },
       // members can only change these: name, bio, area, price, category
       // looking_for, interests and paused change through set_about and set_paused, which check the values
       readonly: ['id', 'photo_url', 'age', 'verified', 'is_creator', 'is_concierge', 'is_admin', 'suspended', 'creator_paid_until', 'subaccount', 'gender', 'created_at', 'looking_for', 'interests', 'paused', 'cover_url'],
@@ -113,6 +116,8 @@ export const config = {
       read: (ctx) => (ctx.user ? [`creator = ? OR (removed = 0 AND (free = 1 OR ${POST_OPEN}))`, ctx.user.id, ctx.user.id, now(), ctx.user.id] : false),
       // a price makes a subscriber-only post also unlockable on its own; free posts carry no price
       insert: async (ctx, row) => !!ctx.user && row.creator === ctx.user.id && okPrice(row.price, row.free) && (await meOk(ctx)) && (await creatorListed(ctx, ctx.user.id)),
+      // creators delete their own posts (a taken-down one too, which also clears it from their page)
+      delete: (ctx) => (ctx.user ? ['creator = ?', ctx.user.id] : false),
       readonly: ['removed'],
       bool: ['free', 'removed'],
     },
@@ -294,7 +299,8 @@ export const config = {
       return results.filter((p) => wants(me.seek, me.gender, p.gender) && wants(p.t_seek, p.gender, me.gender) && !far(p)).slice(0, 500).map((p) => {
         // listed creators carry a Creator badge in Discover, so people can tell a creator page from someone dating
         p.creator_badge = !!(p.is_creator && (p.is_admin || p.creator_paid_until > now()));
-        delete p.t_seek; delete p.t_lat; delete p.t_lng; return asProfile(p);
+        for (const c of ['t_seek', 't_lat', 't_lng', 'subaccount', 'creator_paid_until', 'is_admin']) delete p[c];
+        return asProfile(p);
       });
     },
 

@@ -11,6 +11,9 @@ import { Icon, Loading, Empty } from './bits'
 import { registerWorker } from './push'
 import './style.css'
 
+// an error the member has already been shown in a dialog needs no second report in the console
+addEventListener('unhandledrejection', e => { if (e.reason?.told) e.preventDefault() })
+
 function App() {
   const [session, setSession] = useState(), [reset, setReset] = useState(recovering)
   useEffect(() => {
