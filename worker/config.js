@@ -30,6 +30,10 @@ async function inThread(ctx, mid, tid) {
   if (tid != null) return !!(await ctx.db.prepare(`SELECT 1 WHERE ? IN (${IN_TASK})`).bind(tid, u).first());
   return false;
 }
+// a creator is listed (and may post) while their monthly fee is paid; admins are exempt so they can test
+async function creatorListed(ctx, id) {
+  return !!(await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND is_creator = 1 AND verified = 1 AND suspended = 0 AND (is_admin = 1 OR creator_paid_until > ?)').bind(id, now()).first());
+}
 const need = (ctx) => { if (!ctx.user) fail('Log in first'); return ctx.user.id; };
 const admin = (ctx) => { if (!ctx.isAdmin) fail('Admins only'); };
 // does someone with this choice want to see that gender? no choice yet means the other gender
@@ -72,7 +76,7 @@ export const config = {
       update: (ctx) => (ctx.user ? ['id = ?', ctx.user.id] : false),
       // members can only change these: name, bio, area, price, category
       // looking_for, interests and paused change through set_about and set_paused, which check the values
-      readonly: ['id', 'photo_url', 'age', 'verified', 'is_creator', 'is_concierge', 'is_admin', 'suspended', 'creator_paid_until', 'subaccount', 'gender', 'created_at', 'looking_for', 'interests', 'paused'],
+      readonly: ['id', 'photo_url', 'age', 'verified', 'is_creator', 'is_concierge', 'is_admin', 'suspended', 'creator_paid_until', 'subaccount', 'gender', 'created_at', 'looking_for', 'interests', 'paused', 'cover_url'],
       bool: PROFILE_BOOLS,
       json: ['interests'],
     },
@@ -100,9 +104,11 @@ export const config = {
       }),
     },
     posts: {
-      read: (ctx) => (ctx.user ? ['creator = ? OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.member = ? AND s.creator = posts.creator AND s.until > ?)', ctx.user.id, ctx.user.id, now()] : false),
-      insert: async (ctx, row) => !!ctx.user && row.creator === ctx.user.id && (await meOk(ctx)) &&
-        !!(await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND is_creator = 1 AND creator_paid_until > ?').bind(ctx.user.id, now()).first()),
+      // the creator sees all of their posts; others see free posts and, with a live subscription, all; never removed ones
+      read: (ctx) => (ctx.user ? ['creator = ? OR (removed = 0 AND (free = 1 OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.member = ? AND s.creator = posts.creator AND s.until > ?)))', ctx.user.id, ctx.user.id, now()] : false),
+      insert: async (ctx, row) => !!ctx.user && row.creator === ctx.user.id && (await meOk(ctx)) && (await creatorListed(ctx, ctx.user.id)),
+      readonly: ['removed'],
+      bool: ['free', 'removed'],
     },
     subscriptions: { read: (ctx) => (ctx.user ? ['? IN (member, creator)', ctx.user.id] : false) },
     reviews: {
@@ -133,7 +139,7 @@ export const config = {
       public: false, maxBytes: 6e6, upload: own, remove: own,
       async read(ctx, path) {
         if (own(ctx, path)) return true;
-        return !!(await ctx.db.prepare('SELECT 1 FROM posts p JOIN subscriptions s ON s.creator = p.creator WHERE p.media_path = ? AND s.member = ? AND s.until > ?').bind(path, ctx.user?.id ?? '', now()).first());
+        return !!(await ctx.db.prepare('SELECT 1 FROM posts p WHERE p.media_path = ? AND p.removed = 0 AND (p.free = 1 OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.creator = p.creator AND s.member = ? AND s.until > ?))').bind(path, ctx.user?.id ?? '', now()).first());
       },
     },
   },
@@ -321,6 +327,78 @@ export const config = {
       return await ctx.db.prepare('SELECT title, body, tag, url FROM push_notes WHERE user_id = ? AND created_at > ? ORDER BY id DESC LIMIT 1').bind(u, new Date(Date.now() - 15 * 60e3).toISOString()).first();
     },
 
+    // ---------- creators (subscription section, no explicit content) ----------
+    async become_creator(ctx) {
+      const u = need(ctx);
+      if (!(await meOk(ctx))) fail('Get verified first');
+      await ctx.db.prepare('UPDATE profiles SET is_creator = 1 WHERE id = ?').bind(u).run();
+    },
+    async set_cover(ctx, { p_path }) {
+      const u = need(ctx);
+      if (!own(ctx, p_path) || !(await ctx.db.prepare("SELECT 1 FROM _files WHERE bucket = 'photos' AND path = ?").bind(p_path).first())) fail('Bad file');
+      await ctx.db.prepare('UPDATE profiles SET cover_url = ? WHERE id = ?').bind(photoUrl(p_path), u).run();
+    },
+    // Explore: listed creators with their subscriber and post counts
+    async creators_list(ctx) {
+      const u = need(ctx);
+      if (!(await meOk(ctx))) return [];
+      const { results } = await ctx.db.prepare(`SELECT p.id, p.name, p.photo_url, p.cover_url, p.bio, p.category, p.price,
+          (SELECT COUNT(*) FROM subscriptions s WHERE s.creator = p.id AND s.until > ?) AS subscribers,
+          (SELECT COUNT(*) FROM posts x WHERE x.creator = p.id AND x.removed = 0) AS posts
+        FROM profiles p WHERE p.is_creator = 1 AND p.verified = 1 AND p.suspended = 0 AND (p.is_admin = 1 OR p.creator_paid_until > ?)
+          AND p.id <> ? AND NOT ${BLOCKED('p.id')} ORDER BY subscribers DESC, p.created_at DESC LIMIT 200`).bind(now(), now(), u, u, u).all();
+      return results;
+    },
+    // one creator's page: locked posts come back without their text or picture
+    async creator_page(ctx, { p_creator }) {
+      const u = need(ctx);
+      const id = String(p_creator || '');
+      const mine = id === u;
+      if (!mine && ((await blockedWith(ctx, id)) || !(await meOk(ctx)))) fail('Not available');
+      const c = await ctx.db.prepare('SELECT id, name, photo_url, cover_url, bio, category, price, area, is_creator, verified, suspended FROM profiles WHERE id = ?').bind(id).first();
+      if (!c || !c.is_creator || (!mine && (c.suspended || !c.verified))) fail('Not available');
+      const sub = mine ? null : await ctx.db.prepare('SELECT until FROM subscriptions WHERE member = ? AND creator = ?').bind(u, id).first();
+      const subscribed = !!sub && sub.until > now();
+      const { results } = await ctx.db.prepare(`SELECT id, body, media_path, free, removed, created_at FROM posts WHERE creator = ? ${mine || ctx.isAdmin ? '' : 'AND removed = 0'} ORDER BY id DESC LIMIT 200`).bind(id).all();
+      const posts = results.map((p) => {
+        const locked = !mine && !subscribed && !p.free;
+        return { id: p.id, created_at: p.created_at, free: !!p.free, removed: !!p.removed, locked, has_media: !!p.media_path, body: locked ? null : p.body, media_path: locked ? null : p.media_path };
+      });
+      const subscribers = (await ctx.db.prepare('SELECT COUNT(*) AS n FROM subscriptions WHERE creator = ? AND until > ?').bind(id, now()).first()).n;
+      delete c.is_creator; delete c.suspended; c.verified = !!c.verified;
+      return { creator: c, mine, subscribed, until: sub?.until || null, subscribers, listed: await creatorListed(ctx, id), posts,
+        counts: { posts: posts.length, media: posts.filter((p) => p.has_media).length } };
+    },
+    async my_subscriptions(ctx) {
+      const u = need(ctx);
+      const { results } = await ctx.db.prepare(`SELECT p.id, p.name, p.photo_url, p.price, p.category, s.until FROM subscriptions s JOIN profiles p ON p.id = s.creator
+        WHERE s.member = ? AND NOT ${BLOCKED('p.id')} ORDER BY s.until DESC`).bind(u, u, u).all();
+      return results.map((r) => ({ ...r, active: r.until > now() }));
+    },
+    // the creator's own numbers; the platform share is set on their Paystack subaccount (PLATFORM_CUT, % shown here)
+    async creator_stats(ctx) {
+      const u = need(ctx);
+      const cut = Math.min(90, Math.max(0, Number(ctx.env.PLATFORM_CUT ?? 20)));
+      const month = new Date(); month.setUTCDate(1); month.setUTCHours(0, 0, 0, 0);
+      const m = month.toISOString();
+      const q = (sql, ...a) => ctx.db.prepare(sql).bind(...a).first();
+      const subsAll = (await q("SELECT COALESCE(SUM(amount),0) AS n FROM payments WHERE kind = 'subscription' AND target = ? AND status = 'paid'", u)).n;
+      const subsMonth = (await q("SELECT COALESCE(SUM(amount),0) AS n FROM payments WHERE kind = 'subscription' AND target = ? AND status = 'paid' AND created_at >= ?", u, m)).n;
+      const tipsAll = (await q("SELECT COALESCE(SUM(amount),0) AS n FROM tips WHERE creator = ? AND status = 'paid'", u)).n;
+      const tipsMonth = (await q("SELECT COALESCE(SUM(amount),0) AS n FROM tips WHERE creator = ? AND status = 'paid' AND created_at >= ?", u, m)).n;
+      const active = (await q('SELECT COUNT(*) AS n FROM subscriptions WHERE creator = ? AND until > ?', u, now())).n;
+      const { results: recent } = await ctx.db.prepare('SELECT p.name, s.until FROM subscriptions s JOIN profiles p ON p.id = s.member WHERE s.creator = ? ORDER BY s.until DESC LIMIT 10').bind(u).all();
+      const me = await q('SELECT creator_paid_until, is_admin FROM profiles WHERE id = ?', u);
+      const net = (n) => Math.round(n * (100 - cut) / 100);
+      return { cut, active, recent, fee_until: me?.creator_paid_until || null, fee_exempt: !!me?.is_admin, fee: Number(ctx.env.CREATOR_FEE || 2000),
+        month: { gross: subsMonth + tipsMonth, net: net(subsMonth + tipsMonth), tips: tipsMonth }, all: { gross: subsAll + tipsAll, net: net(subsAll + tipsAll), tips: tipsAll } };
+    },
+    // a reported post, for the admin to look at
+    async admin_post(ctx, { p_id }) {
+      admin(ctx);
+      return await ctx.db.prepare('SELECT id, creator, body, media_path, free, removed, created_at FROM posts WHERE id = ?').bind(+p_id).first();
+    },
+
     // unmatch hides the chat from both people but keeps it, so it can still be reviewed if someone reports
     async unmatch(ctx, { p_match }) {
       const u = need(ctx);
@@ -368,6 +446,8 @@ export const config = {
       else if (w === 'release') await ctx.db.prepare("UPDATE tasks SET status = 'open' WHERE id = ? AND status = 'held'").bind(+id).run();
       else if (w.startsWith('ACCT_')) await ctx.db.prepare('UPDATE profiles SET subaccount = ? WHERE id = ?').bind(w, id).run();
       else if (w === 'close') await ctx.db.prepare("UPDATE reports SET status = 'closed' WHERE id = ?").bind(+id).run();
+      else if (w === 'remove_post') await ctx.db.prepare('UPDATE posts SET removed = 1 WHERE id = ?').bind(+id).run();
+      else if (w === 'restore_post') await ctx.db.prepare('UPDATE posts SET removed = 0 WHERE id = ?').bind(+id).run();
     },
     // the chat between the two people in a report, and only while there is a report
     async admin_chat(ctx, { p_report }) {
@@ -434,7 +514,7 @@ export const config = {
 // Paystack: called by the payment webhook only. Safe to run twice.
 export async function applyPayment(db, ref, kobo) {
   const p = await db.prepare("UPDATE payments SET status = 'paid' WHERE reference = ? AND status = 'pending' AND amount * 100 = ? RETURNING *").bind(ref, kobo).first();
-  if (!p) return;
+  if (!p) { await db.prepare("UPDATE tips SET status = 'paid' WHERE reference = ? AND status = 'pending' AND amount * 100 = ?").bind(ref, kobo).run(); return; }
   if (p.kind === 'task') {
     const t = await db.prepare("UPDATE tasks SET status = 'paid' WHERE id = ? AND status = 'accepted' RETURNING id").bind(+p.target).first();
     if (!t) await db.prepare("UPDATE payments SET status = 'refund_due' WHERE reference = ?").bind(ref).run();

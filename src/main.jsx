@@ -4,7 +4,8 @@ import { db, useLoad, isDemo, soft, locate, recovering } from './lib'
 import { switchUser, reset } from './demo'
 import { Auth, Onboard, Profile, ChooseGender, NewPassword } from './account'
 import { Discover, Messages } from './social'
-import { Creators, Concierge } from './market'
+import { Concierge } from './market'
+import { Creators } from './creators'
 import Admin from './admin'
 import { Icon, Loading, Empty } from './bits'
 import { registerWorker } from './push'
@@ -87,8 +88,9 @@ function Home({ uid }) {
   if (p.suspended) return <main><h1>Account suspended</h1><p>Contact support.</p></main>
   if (!p.gender) return <ChooseGender done={reload} />
   const tabs = ['Discover', 'Creators', 'Concierge', 'Messages', 'Profile', ...(p.is_admin ? ['Admin'] : [])]
-  const locked = !p.verified && !['Profile', 'Admin'].includes(tab) && !(soft && ['Creators', 'Concierge'].includes(tab))
-  const closed = soft && ['Creators', 'Concierge'].includes(tab)
+  // in the soft launch Creators is open to admins only, so it can be tried on the live site
+  const closed = soft && (tab === 'Concierge' || (tab === 'Creators' && !p.is_admin))
+  const locked = !p.verified && !['Profile', 'Admin'].includes(tab) && !closed
   const Page = closed ? () => <><h1>{tab}</h1><Empty><p>Coming soon. We are finishing safety checks and payments first.</p></Empty></>
     : { Discover, Creators, Concierge, Messages, Profile, Admin }[tab]
   return <>

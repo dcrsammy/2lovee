@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS profiles (
   suspended INTEGER NOT NULL DEFAULT 0, creator_paid_until TEXT,
   price INTEGER NOT NULL DEFAULT 1000 CHECK (price BETWEEN 100 AND 500000), category TEXT DEFAULT '',
   subaccount TEXT, gender TEXT CHECK (gender IN ('woman', 'man')),
-  looking_for TEXT, interests TEXT, paused INTEGER NOT NULL DEFAULT 0,
+  looking_for TEXT, interests TEXT, paused INTEGER NOT NULL DEFAULT 0, cover_url TEXT,
   created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE TABLE IF NOT EXISTS private (
@@ -59,7 +59,7 @@ CREATE INDEX IF NOT EXISTS messages_task_idx ON messages (task_id, id);
 CREATE TABLE IF NOT EXISTS posts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   creator TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
-  body TEXT NOT NULL, media_path TEXT,
+  body TEXT NOT NULL, media_path TEXT, free INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0,
   created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE TABLE IF NOT EXISTS subscriptions (
@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 );
 CREATE TABLE IF NOT EXISTS reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  reporter TEXT REFERENCES profiles (id), target TEXT REFERENCES profiles (id), task_id INTEGER REFERENCES tasks (id),
+  reporter TEXT REFERENCES profiles (id), target TEXT REFERENCES profiles (id), task_id INTEGER REFERENCES tasks (id), post_id INTEGER,
   reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', resolution TEXT,
   created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -99,6 +99,12 @@ CREATE TABLE IF NOT EXISTS locations (
   shared INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+CREATE TABLE IF NOT EXISTS tips (
+  reference TEXT PRIMARY KEY, payer TEXT REFERENCES profiles (id) ON DELETE SET NULL, creator TEXT REFERENCES profiles (id) ON DELETE CASCADE,
+  amount INTEGER NOT NULL CHECK (amount BETWEEN 100 AND 500000), status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS posts_creator_idx ON posts (creator, id);
 CREATE TABLE IF NOT EXISTS push_subs (
   endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
   created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -119,4 +125,8 @@ export const migrations = [
   "ALTER TABLE profiles ADD COLUMN interests TEXT",
   "ALTER TABLE profiles ADD COLUMN paused INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE private ADD COLUMN max_km INTEGER",
+  "ALTER TABLE profiles ADD COLUMN cover_url TEXT",
+  "ALTER TABLE posts ADD COLUMN free INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE posts ADD COLUMN removed INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE reports ADD COLUMN post_id INTEGER",
 ];

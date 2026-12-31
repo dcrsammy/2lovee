@@ -9,10 +9,10 @@ const seed = () => ({
   private: [{ id: 'me', status: 'approved' }, { id: 'ada', status: 'approved' }, { id: 'zainab', status: 'approved' }, { id: 'admin', status: 'approved' }],
   swipes: [{ from_id: 'teni', to_id: 'me', kind: 'date', liked: true }], matches: [], blocks: [], messages: [], subscriptions: [], reviews: [], reports: [], panics: [], payments: [],
   photos: [],
-  posts: [{ id: 1, creator: 'zainab', body: 'New ankara looks this week.' }, { id: 0, creator: 'zainab', body: 'How I tie a gele in five minutes.' }],
+  posts: [{ id: 1, creator: 'zainab', body: 'New ankara looks this week.', created_at: iso(-1) }, { id: 0, creator: 'zainab', body: 'How I tie a gele in five minutes.', free: true, created_at: iso(-3) }], tips: [],
   tasks: [{ id: 2, member: 'femi', title: 'Buy foodstuff at Bisi market', place: 'Bisi market', at: iso(1), budget: 3000, status: 'open' }],
 })
-const KEY = '2lovee-demo-v4'
+const KEY = '2lovee-demo-v5'
 let T; try { T = JSON.parse(localStorage.getItem(KEY)) } catch {}
 T ||= seed()
 let uid = 'me', listeners = [], channels = [], files = {}, n = Date.now()
@@ -26,10 +26,10 @@ const visible = {
   swipes: r => r.from_id === uid,
   matches: r => (r.a === uid || r.b === uid) && !r.ended_at,
   tasks: t => [t.member, t.concierge, t.requested].includes(uid) || me()?.is_admin || (t.status === 'open' && !t.requested && me()?.is_concierge && !blocked(t.member)),
-  posts: p => p.creator === uid || me()?.is_admin || T.subscriptions.some(s => s.member === uid && s.creator === p.creator && new Date(s.until) > new Date()),
+  posts: p => p.creator === uid || me()?.is_admin || (!p.removed && p.free) || T.subscriptions.some(s => s.member === uid && s.creator === p.creator && new Date(s.until) > new Date()),
 }
 function from(table) {
-  let filters = [], patch, one, sort
+  let filters = [], patch, one, sort, del
   const q = {
     select: () => q, limit: () => q,
     eq: (k, v) => (filters.push(r => r[k] === v), q),
@@ -38,6 +38,7 @@ function from(table) {
     order: (k, o) => (sort = [k, o?.ascending === false ? -1 : 1], q),
     maybeSingle: () => (one = true, q),
     update: v => (patch = v, q),
+    delete: () => (del = true, q),
     insert: v => {
       T[table].push({ id: ++n, created_at: iso(0), ...(table === 'reports' && { status: 'open' }), ...v }); save()
       if (table === 'messages') channels.forEach(c => c.fn())
@@ -46,6 +47,7 @@ function from(table) {
     then: (ok, bad) => {
       let rows = T[table].filter(r => (!visible[table] || visible[table](r)) && filters.every(f => f(r)))
       if (patch) { rows.forEach(r => Object.assign(r, patch)); save() }
+      if (del) { T[table] = T[table].filter(r => !rows.includes(r) || (table === 'posts' && r.creator !== uid)); save() }
       if (sort) rows = [...rows].sort((a, b) => (a[sort[0]] > b[sort[0]] ? 1 : -1) * sort[1])
       const copy = JSON.parse(JSON.stringify(rows))
       return Promise.resolve({ data: one ? copy[0] ?? null : copy, error: null }).then(ok, bad)
@@ -103,6 +105,21 @@ const rpc = {
     else if (act === 'dispute' && (boss || helper)) { t.status = 'disputed'; T.reports.push({ id: ++n, reporter: uid, target: boss ? t.concierge : t.member, task_id: t.id, reason: 'Task dispute', status: 'open' }) }
     else fail('You cannot do that now')
   },
+  become_creator: () => { me().is_creator = true },
+  set_cover: a => { me().cover_url = files[a.p_path] || null },
+  creators_list: () => T.profiles.filter(p => p.is_creator && p.verified && !p.suspended && p.id !== uid && !blocked(p.id)).map(p => ({ ...p, subscribers: subsOf(p.id).length, posts: T.posts.filter(x => x.creator === p.id && !x.removed).length })),
+  creator_page: ({ p_creator: id }) => {
+    const c = find('profiles', p => p.id === id); if (!c?.is_creator) fail('Not available')
+    const mine = id === uid, sub = T.subscriptions.find(s => s.member === uid && s.creator === id), subscribed = !!sub && new Date(sub.until) > new Date()
+    const posts = T.posts.filter(p => p.creator === id && (mine || me().is_admin || !p.removed)).sort((a, b) => b.id - a.id).map(p => { const locked = !mine && !subscribed && !p.free; return { id: p.id, created_at: p.created_at, free: !!p.free, removed: !!p.removed, locked, has_media: !!p.media_path, body: locked ? null : p.body, media_path: locked ? null : p.media_path } })
+    return { creator: c, mine, subscribed, until: sub?.until || null, subscribers: subsOf(id).length, listed: true, posts, counts: { posts: posts.length, media: posts.filter(p => p.has_media).length } }
+  },
+  my_subscriptions: () => T.subscriptions.filter(s => s.member === uid).map(s => ({ ...find('profiles', p => p.id === s.creator), until: s.until, active: new Date(s.until) > new Date() })),
+  creator_stats: () => {
+    const got = T.payments.filter(p => p.kind === 'subscription' && p.target === uid).reduce((a, p) => a + p.amount, 0), tips = T.tips.filter(t => t.creator === uid).reduce((a, t) => a + t.amount, 0), net = x => Math.round(x * 0.8)
+    return { cut: 20, active: subsOf(uid).length, recent: T.subscriptions.filter(s => s.creator === uid).map(s => ({ name: find('profiles', p => p.id === s.member)?.name, until: s.until })), fee_until: me().creator_paid_until || null, fee_exempt: !!me().is_admin, fee: 2000, month: { gross: got + tips, net: net(got + tips), tips }, all: { gross: got + tips, net: net(got + tips), tips } }
+  },
+  admin_post: a => find('posts', p => String(p.id) === String(a.p_id)) || null,
   admin_verify: ({ p_user, p_ok, p_reason }) => {
     const s = find('private', r => r.id === p_user)
     Object.assign(s, { status: p_ok ? 'approved' : 'rejected', reason: p_reason })
@@ -113,15 +130,18 @@ const rpc = {
     else if (p_what === 'unsuspend') find('profiles', p => p.id === p_id).suspended = false
     else if (p_what === 'release') find('tasks', t => String(t.id) === p_id).status = 'open'
     else if (p_what === 'close') find('reports', r => String(r.id) === p_id).status = 'closed'
+    else if (p_what === 'remove_post' || p_what === 'restore_post') find('posts', p => String(p.id) === p_id).removed = p_what === 'remove_post'
     else find('profiles', p => p.id === p_id).subaccount = p_what
   },
 }
-function payNow({ kind, target }) {
+const subsOf = id => T.subscriptions.filter(s => s.creator === id && new Date(s.until) > new Date())
+function payNow({ kind, target, amount: tip }) {
   let amount = 2000
+  if (kind === 'tip') { T.tips.push({ reference: String(++n), payer: uid, creator: target, amount: tip, status: 'paid', created_at: iso(0) }); return }
   if (kind === 'task') { const t = find('tasks', x => String(x.id) === target); t.status = 'paid'; amount = t.budget }
-  if (kind === 'subscription') { amount = find('profiles', p => p.id === target).price; T.subscriptions.push({ member: uid, creator: target, until: iso(30) }) }
+  if (kind === 'subscription') { amount = find('profiles', p => p.id === target).price; T.subscriptions = T.subscriptions.filter(s => !(s.member === uid && s.creator === target)); T.subscriptions.push({ member: uid, creator: target, until: iso(30) }) }
   if (kind === 'creator_fee') me().creator_paid_until = iso(30)
-  T.payments.push({ reference: String(++n), payer: uid, kind, amount, status: 'paid', created_at: iso(0) })
+  T.payments.push({ reference: String(++n), payer: uid, kind, target, amount, status: 'paid', created_at: iso(0) })
 }
 const emit = () => listeners.forEach(f => f(null, uid ? { user: { id: uid } } : null))
 export const switchUser = id => { uid = id; emit() }
