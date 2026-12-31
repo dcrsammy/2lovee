@@ -5,7 +5,7 @@ import { switchUser, reset } from './demo'
 import { Auth, Onboard, Profile, ChooseGender, NewPassword } from './account'
 import { Discover, Messages } from './social'
 import { Concierge } from './market'
-import { Creators } from './creators'
+import { Creators, goCreator } from './creators'
 import Admin from './admin'
 import { Icon, Loading, Empty } from './bits'
 import { registerWorker } from './push'
@@ -74,7 +74,9 @@ function Home({ uid }) {
     return { p: p.data, s: s.data }
   }, [uid])
   // a tapped alert opens the app at ?tab=Messages
-  const [tab, setTab] = useState(() => { const t = new URLSearchParams(location.search).get('tab'); if (t) history.replaceState(null, '', location.pathname); return t === 'Messages' ? t : 'Discover' })
+  const [tab, setTab] = useState(() => { const t = new URLSearchParams(location.search).get('tab'); if (t) history.replaceState(null, '', location.pathname); return ['Messages', 'Creators'].includes(t) ? t : 'Discover' })
+  // a Creator badge in Discover opens that creator's page
+  useEffect(() => { const go = e => { goCreator.id = e.detail; setTab('Creators') }; addEventListener('open-creator', go); return () => removeEventListener('open-creator', go) }, [])
   // if location is on and already allowed, refresh it when the app opens
   useEffect(() => {
     Promise.all([db.rpc('distances'), navigator.permissions?.query({ name: 'geolocation' })])

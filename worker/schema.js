@@ -59,7 +59,7 @@ CREATE INDEX IF NOT EXISTS messages_task_idx ON messages (task_id, id);
 CREATE TABLE IF NOT EXISTS posts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   creator TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
-  body TEXT NOT NULL, media_path TEXT, free INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0,
+  body TEXT NOT NULL, media_path TEXT, free INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0, price INTEGER,
   created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE TABLE IF NOT EXISTS subscriptions (
@@ -99,11 +99,25 @@ CREATE TABLE IF NOT EXISTS locations (
   shared INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
-CREATE TABLE IF NOT EXISTS tips (
+-- one-off payments to a creator: a tip, unlocking one post, or unlocking one paid message
+CREATE TABLE IF NOT EXISTS sales (
   reference TEXT PRIMARY KEY, payer TEXT REFERENCES profiles (id) ON DELETE SET NULL, creator TEXT REFERENCES profiles (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('tip', 'unlock', 'dm')), item INTEGER,
   amount INTEGER NOT NULL CHECK (amount BETWEEN 100 AND 500000), status TEXT NOT NULL DEFAULT 'pending',
   created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+CREATE TABLE IF NOT EXISTS unlocks (
+  member TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, post_id INTEGER NOT NULL REFERENCES posts (id) ON DELETE CASCADE,
+  PRIMARY KEY (member, post_id)
+);
+-- a subscriber's private chat with a creator; the creator can put a price on a message
+CREATE TABLE IF NOT EXISTS dms (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  creator TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, member TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+  sender TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', media_path TEXT, price INTEGER, paid INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS dms_pair_idx ON dms (creator, member, id);
 CREATE INDEX IF NOT EXISTS posts_creator_idx ON posts (creator, id);
 CREATE TABLE IF NOT EXISTS push_subs (
   endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
@@ -129,4 +143,5 @@ export const migrations = [
   "ALTER TABLE posts ADD COLUMN free INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE posts ADD COLUMN removed INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE reports ADD COLUMN post_id INTEGER",
+  "ALTER TABLE posts ADD COLUMN price INTEGER",
 ];

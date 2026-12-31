@@ -112,4 +112,8 @@ button.link{border:0;background:none;padding:4px 6px;font-size:12px;font-weight:
 .locked{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:190px;border-radius:12px;background:var(--photo);color:#fff;text-align:center;cursor:pointer;padding:16px}.locked span{font-size:28px}.locked small{opacity:.8}
 .cgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.cgrid img,.cgrid .tile{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;min-height:0}
 .rules{margin:6px 0 10px;padding-left:18px;font-size:14px}.rules li{margin:3px 0}
+.badge{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:var(--brand);color:#fff;font-size:11px;font-weight:800;letter-spacing:.02em;vertical-align:3px}
+.seepage{margin:6px 0;padding:6px 12px;font-size:13px}
+.composer.stack{flex-direction:column;align-items:stretch}.composer.stack textarea{margin:0}.composer.stack .row{margin:0}
+.locked.small{min-height:0;padding:12px;gap:6px}.locked button{margin-top:4px}.msg img{max-width:100%;border-radius:10px;display:block;margin-top:4px}.msg small{display:block;margin-top:4px;font-size:11px}
 
