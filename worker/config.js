@@ -59,6 +59,8 @@ const PROFILE_BOOLS = ['verified', 'is_creator', 'is_concierge', 'is_admin', 'su
 const asList = (v) => { try { const a = JSON.parse(v); return Array.isArray(a) ? a : []; } catch { return []; } };
 const asProfile = (p) => { for (const c of PROFILE_BOOLS) if (c in p) p[c] = !!p[c]; if ('interests' in p) p.interests = asList(p.interests); return p; };
 // what members can pick on their profile (kept short so cards stay readable)
+// Concierge is for assistance services; there is deliberately no companionship or meetup category
+export const TASK_CATEGORIES = ['Bookings and reservations', 'Errands and shopping', 'Deliveries and pickups', 'Events and experiences', 'Travel and airport', 'Home help', 'Personal assistant', 'Special request'];
 export const LOOKING_FOR = ['Something serious', 'Something casual', 'New friends', 'Not sure yet'];
 export const INTERESTS = ['Music', 'Afrobeats', 'Football', 'Movies', 'Food', 'Cooking', 'Travel', 'Fashion', 'Fitness', 'Dancing', 'Reading', 'Tech', 'Business', 'Art', 'Gaming', 'Faith', 'Nightlife', 'Nature'];
 const own = (ctx, path) => !!ctx.user && String(path).startsWith(ctx.user.id + '/');
@@ -196,16 +198,17 @@ export const config = {
       return false;
     },
 
-    async post_task(ctx, { p_title, p_place, p_at, p_budget, p_requested = null }) {
+    async post_task(ctx, { p_title, p_place, p_at, p_budget, p_requested = null, p_category = null }) {
       const u = need(ctx);
       if (!(await meOk(ctx))) fail('Get verified first');
       const at = new Date(p_at);
       if (isNaN(at) || at < new Date()) fail('Pick a time in the future');
       if (!(Number.isInteger(+p_budget) && +p_budget >= 500)) fail('The budget must be at least 500');
       if (p_requested && ((await blockedWith(ctx, p_requested)) || !(await ctx.db.prepare('SELECT 1 FROM profiles WHERE id = ? AND is_concierge = 1 AND verified = 1 AND suspended = 0').bind(p_requested).first()))) fail('Concierge unavailable');
-      const s = /\b(sex|escort|massage|drugs?|guns?|weapon|bedroom|hotel room)\b/i.test(`${p_title} ${p_place}`) ? 'held' : 'open';
-      await ctx.db.prepare('INSERT INTO tasks (member, requested, title, place, at, budget, status) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(u, p_requested || null, String(p_title), String(p_place), at.toISOString(), +p_budget, s).run();
-      return s;
+      if (!TASK_CATEGORIES.includes(p_category)) fail('Pick a category');
+      // no word filters: tasks go up at once; members report anything that breaks the rules and admins take it down
+      await ctx.db.prepare("INSERT INTO tasks (member, requested, title, place, at, budget, category, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'open')").bind(u, p_requested || null, String(p_title).slice(0, 500), String(p_place).slice(0, 200), at.toISOString(), +p_budget, p_category).run();
+      return 'open';
     },
 
     async task_action(ctx, { p_id, p_action }) {
@@ -462,6 +465,22 @@ export const config = {
       }
       return out;
     },
+    // concierge: a verified member asks to become one; an admin approves in Admin
+    async apply_concierge(ctx) {
+      const u = need(ctx);
+      if (!(await meOk(ctx))) fail('Get verified first');
+      await ctx.db.prepare('UPDATE private SET wants_concierge = 1 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM profiles WHERE id = ? AND is_concierge = 1)').bind(u, u).run();
+    },
+    // the concierge's own numbers, after the platform share (set on their Paystack subaccount)
+    async concierge_stats(ctx) {
+      const u = need(ctx);
+      const cut = Math.min(90, Math.max(0, Number(ctx.env.PLATFORM_CUT ?? 20)));
+      const r = await ctx.db.prepare(`SELECT COUNT(*) AS jobs, COALESCE(SUM(p.amount),0) AS gross FROM tasks t JOIN payments p ON p.kind = 'task' AND p.target = CAST(t.id AS TEXT) AND p.status = 'paid'
+        WHERE t.concierge = ? AND t.status = 'confirmed'`).bind(u).first();
+      const rv = await ctx.db.prepare('SELECT COUNT(*) AS n, AVG(stars) AS avg FROM reviews WHERE to_id = ?').bind(u).first();
+      const x = await ctx.db.prepare('SELECT wants_concierge FROM private WHERE id = ?').bind(u).first();
+      return { cut, jobs: r.jobs, gross: r.gross, net: Math.round(r.gross * (100 - cut) / 100), reviews: rv.n, rating: rv.avg ? Math.round(rv.avg * 10) / 10 : null, applied: !!x?.wants_concierge };
+    },
     // a reported post, for the admin to look at
     async admin_post(ctx, { p_id }) {
       admin(ctx);
@@ -513,6 +532,10 @@ export const config = {
       if (w === 'suspend') await ctx.db.prepare('UPDATE profiles SET suspended = 1 WHERE id = ? AND is_admin = 0').bind(id).run();
       else if (w === 'unsuspend') await ctx.db.prepare('UPDATE profiles SET suspended = 0 WHERE id = ?').bind(id).run();
       else if (w === 'release') await ctx.db.prepare("UPDATE tasks SET status = 'open' WHERE id = ? AND status = 'held'").bind(+id).run();
+      // take a reported task down before anyone has paid; it waits in Held tasks until released
+      else if (w === 'hold_task') await ctx.db.prepare("UPDATE tasks SET status = 'held' WHERE id = ? AND status IN ('open', 'accepted')").bind(+id).run();
+      else if (w === 'concierge') await ctx.db.batch([ctx.db.prepare('UPDATE profiles SET is_concierge = 1 WHERE id = ? AND verified = 1').bind(id), ctx.db.prepare('UPDATE private SET wants_concierge = 0 WHERE id = ?').bind(id)]);
+      else if (w === 'no_concierge') await ctx.db.batch([ctx.db.prepare('UPDATE profiles SET is_concierge = 0 WHERE id = ?').bind(id), ctx.db.prepare('UPDATE private SET wants_concierge = 0 WHERE id = ?').bind(id)]);
       else if (w.startsWith('ACCT_')) await ctx.db.prepare('UPDATE profiles SET subaccount = ? WHERE id = ?').bind(w, id).run();
       else if (w === 'close') await ctx.db.prepare("UPDATE reports SET status = 'closed' WHERE id = ?").bind(+id).run();
       else if (w === 'remove_post') await ctx.db.prepare('UPDATE posts SET removed = 1 WHERE id = ?').bind(+id).run();

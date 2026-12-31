@@ -13,8 +13,9 @@ const pages = {
     ['How to behave', 'No harassment, threats, scams, asking strangers for money, selling sexual services, or posting photos of other people without permission.'],
     ['Safety', 'We check selfies against photos by hand, but a check is not a guarantee about anyone, including their age or name. Meet in public places and tell someone you trust. In an emergency call 112.'],
     ['Creators', 'Verified members can open a creator page and post photos or text, free or for subscribers. 2lovee is not a porn site: posts and paid messages must not show full nudity or sexual acts. Nothing may show anyone under 18, post only photos you took or have the right to post, do not sell outside the app, and no hate or harassment. Members can report a post, and we can take posts down or suspend creators who break this. Creators pay a monthly listing fee and 2lovee keeps a share of each subscription, tip, unlocked post and paid message; the rest is paid out to the creator through Paystack. Subscriptions last 30 days and do not renew by themselves.'],
+    ['Concierge', 'Members can post tasks, like bookings, errands, deliveries and event help, and verified concierges approved by 2lovee can accept them. Concierge is for assistance only: no paid companionship, dates, private meetups or sexual services. You pay the agreed budget through 2lovee and 2lovee keeps a service fee from the concierge\'s payout. Meet in public places. Members can report a task, and we can take tasks down or suspend accounts that break this.'],
     ['Removal', 'We can suspend or remove accounts that break these rules.'],
-    ['This is an early release', 'Features may change or fail. Concierge, creator subscriptions and payments are not open yet.'],
+    ['This is an early release', 'Features may change or fail. Concierge, creators and payments are not open to everyone yet.'],
   ],
 }
 export default function Legal({ name, back }) {

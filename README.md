@@ -45,6 +45,9 @@ Money (Paystack, test key until you switch): subscriptions (30 days, no auto-ren
 
 Safety: members report a post from its Report button; the report lands in Admin with the post, where you take it down or put it back. Creator rules are in the Terms.
 
+## Concierge
+A services marketplace (`src/market.jsx`). Members post a task with a category (bookings and reservations, errands and shopping, deliveries and pickups, events and experiences, travel and airport, home help, personal assistant, special request), place, time and budget, or swipe through concierges and request one. Concierges accept, the member pays through Paystack (split to the concierge's subaccount, 2lovee keeps the `PLATFORM_CUT` share), and the task goes Accepted, Paid, Working, Done, Confirmed, with chat, Share location, Panic, Complain and ratings. It is for assistance only: there is no companionship or meetup category, and the rules say so. Nothing filters words; members report a task and admins take it down (it waits in Held tasks until put back). Members ask to become a concierge in Concierge, or tick it at sign-up, and you approve them in Admin.
+
 ## What is not built yet
 - Automatic ID checks. You approve ID and selfie by hand in the Admin tab.
 - Phone OTP. Sign-in is by email; phone needs a paid SMS provider.
@@ -55,6 +58,6 @@ Safety: members report a post from its Report button; the report lands in Admin 
 - Terms and privacy policy text. Get these written before real users upload IDs.
 
 ## Soft launch
-Set `VITE_CONTACT` in `.env`. Concierge shows "Coming soon", and Creators shows it to everyone but admins, unless `VITE_ALL=1`.
+Set `VITE_CONTACT` in `.env`. Creators and Concierge show "Coming soon" to everyone but admins, unless `VITE_ALL=1`.
 
 The old Supabase SQL and its tests are kept in `supabase/` and `test/` for reference.

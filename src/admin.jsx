@@ -17,7 +17,9 @@ export default function Admin() {
       run(db.from('payments').select().eq('status', 'paid').order('created_at', { ascending: false }).limit(50)),
       run(db.from('private').select()),
     ])
-    return { queue: await Promise.all(queue.map(async q => ({ ...q, selfie: await signed(q.selfie_path) }))), people, photos, reports, held, panics, paid, docs: docs.filter(x => x.id_path) }
+    const verified = new Set(people.filter(p => p.verified && !p.is_concierge).map(p => p.id))
+    return { queue: await Promise.all(queue.map(async q => ({ ...q, selfie: await signed(q.selfie_path) }))), people, photos, reports, held, panics, paid, docs: docs.filter(x => x.id_path),
+      helpers: docs.filter(x => x.wants_concierge && verified.has(x.id)) }
   })
   const [seeing, setSeeing] = useState(null)
   if (!d) return <p>Loading…</p>
@@ -34,6 +36,10 @@ export default function Admin() {
   const drop = async id => { if (await sure('Remove this photo for good?')) { await removePhoto(id); setSeeing(null); reload() } }
   const open = async r => {
     if (seeing?.id === r.id) return setSeeing(null)
+    if (r.task_id) {
+      const task = await run(db.from('tasks').select().eq('id', r.task_id).maybeSingle())
+      return setSeeing({ id: r.id, task })
+    }
     if (r.post_id) {
       const post = await run(db.rpc('admin_post', { p_id: r.post_id }))
       const url = post?.media_path ? (await db.storage.from('media').createSignedUrl(post.media_path, 600)).data?.signedUrl : null
@@ -60,18 +66,25 @@ export default function Admin() {
       {gallery(shots(q.id))}
       <div className="row"><button className="go" onClick={() => decide(q, true)}>Approve</button><button className="danger" onClick={() => decide(q, false)}>Reject</button></div></div>)}
     <h2>Reports ({d.reports.length})</h2>{d.reports.map(r => <div key={r.id} className="box">{name(r.reporter)} about {r.target ? name(r.target) : 'a deleted account'}: {r.reason}{r.task_id && ` (task ${r.task_id})`}
-      <div className="row">{(r.target || r.post_id) && <button onClick={() => open(r)}>{seeing?.id === r.id ? 'Hide' : r.post_id ? 'View post' : 'View'}</button>}{r.target && <button className="danger" onClick={() => act('suspend', r.target)}>Suspend</button>}<button onClick={() => act('close', r.id)}>Close</button></div>
+      <div className="row">{(r.target || r.post_id || r.task_id) && <button onClick={() => open(r)}>{seeing?.id === r.id ? 'Hide' : r.post_id ? 'View post' : r.task_id ? 'View task' : 'View'}</button>}{r.target && <button className="danger" onClick={() => act('suspend', r.target)}>Suspend</button>}<button onClick={() => act('close', r.id)}>Close</button></div>
       {seeing?.id === r.id && 'post' in seeing && (seeing.post ? <div className="box cpost">
         <p className="soft">{seeing.post.free ? 'Free post' : 'Subscribers only'}{seeing.post.removed ? ', taken down' : ''}, {new Date(seeing.post.created_at).toLocaleString()}</p>
         {seeing.post.body && <p>{seeing.post.body}</p>}{seeing.post.url && <img src={seeing.post.url} alt="Reported post" />}
         <div className="row">{seeing.post.removed ? <button onClick={() => postAct('restore_post', r)}>Put back</button> : <button className="danger" onClick={() => postAct('remove_post', r)}>Take post down</button>}</div>
       </div> : <p className="soft">The creator already deleted this post.</p>)}
-      {seeing?.id === r.id && !('post' in seeing) && person(r.target) && <><p><b>{name(r.target)}, {person(r.target).age}</b><br />{person(r.target).bio || 'No bio.'}</p>{gallery(shots(r.target))}
+      {seeing?.id === r.id && 'task' in seeing && (seeing.task ? <div className="box">
+        <p><b>{seeing.task.title}</b><br />{seeing.task.category || 'No category'} · {seeing.task.place} · {naira(seeing.task.budget)} · {seeing.task.status}</p>
+        <p className="soft">Posted by {name(seeing.task.member)}{seeing.task.concierge ? `, taken by ${name(seeing.task.concierge)}` : ''}</p>
+        <div className="row">{['open', 'accepted'].includes(seeing.task.status) && <button className="danger" onClick={async () => { await act('hold_task', seeing.task.id); setSeeing(null) }}>Take task down</button>}</div>
+      </div> : <p className="soft">This task no longer exists.</p>)}
+      {seeing?.id === r.id && !('post' in seeing) && !('task' in seeing) && person(r.target) && <><p><b>{name(r.target)}, {person(r.target).age}</b><br />{person(r.target).bio || 'No bio.'}</p>{gallery(shots(r.target))}
         <h2>Their chat</h2>{seeing.chat.length === 0 ? <p className="soft">No messages between them.</p> : seeing.chat.map((m, i) => <p key={i}><b>{name(m.sender)}:</b> {m.body}</p>)}</>}</div>)}
+    {d.helpers.length > 0 && <><h2>Concierge requests ({d.helpers.length})</h2>{d.helpers.map(h => <div key={h.id} className="box"><b>{name(h.id)}</b> wants to become a concierge.
+      <div className="row"><button className="go" onClick={() => act('concierge', h.id)}>Approve</button><button onClick={() => act('no_concierge', h.id)}>Decline</button></div></div>)}</>}
     <h2>Suspended ({off.length})</h2>{off.map(p => <div key={p.id} className="box">{p.name}<div className="row"><button onClick={() => act('unsuspend', p.id)}>Lift suspension</button></div></div>)}
     <h2>Latest photos</h2>{gallery(d.photos.slice(0, 12))}
     {d.docs.length > 0 && <><h2>Old ID uploads</h2><div className="box">{d.docs.length} still stored.<div className="row"><button className="danger" onClick={clearIds}>Delete them all</button></div></div></>}
-    {d.held.length > 0 && <><h2>Held tasks</h2>{d.held.map(t => <div key={t.id} className="box">{t.title}, {t.place}<button onClick={() => act('release', t.id)}>Release</button></div>)}</>}
+    {d.held.length > 0 && <><h2>Held tasks</h2>{d.held.map(t => <div key={t.id} className="box">{t.title}, {t.place}{t.category ? ` (${t.category})` : ''}<button onClick={() => act('release', t.id)}>Put back</button></div>)}</>}
     {d.people.some(p => (p.is_creator || p.is_concierge) && !p.subaccount) && <><h2>Missing payout account</h2>{d.people.filter(p => (p.is_creator || p.is_concierge) && !p.subaccount).map(p => <div key={p.id} className="box">{p.name}
       <button onClick={async () => { const c = await ask('Paystack subaccount code (starts ACCT_)'); if (c?.startsWith('ACCT_')) act(c, p.id) }}>Add</button></div>)}</>}
     {d.paid.length > 0 && <><h2>Payments</h2>{d.paid.map(p => <div key={p.reference} className="box">{name(p.payer)}, {p.kind}, {naira(p.amount)}</div>)}</>}</>

@@ -87,5 +87,6 @@ export function useDistances() {
 }
 
 // the same lists the server accepts (worker/config.js)
+export const TASK_CATEGORIES = ['Bookings and reservations', 'Errands and shopping', 'Deliveries and pickups', 'Events and experiences', 'Travel and airport', 'Home help', 'Personal assistant', 'Special request']
 export const LOOKING_FOR = ['Something serious', 'Something casual', 'New friends', 'Not sure yet']
 export const INTERESTS = ['Music', 'Afrobeats', 'Football', 'Movies', 'Food', 'Cooking', 'Travel', 'Fashion', 'Fitness', 'Dancing', 'Reading', 'Tech', 'Business', 'Art', 'Gaming', 'Faith', 'Nightlife', 'Nature']
