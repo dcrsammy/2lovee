@@ -5,13 +5,13 @@ import { Loading, Empty, Avatar } from './bits'
 
 // Creators: an OnlyFans-style subscription section with one hard rule: no explicit content.
 export const RULES = [
-  'No nudity, sexual acts or sexual services, and nothing that suggests them.',
+  'No porn: no full nudity or sexual acts in posts or paid messages.',
   'Everyone in your posts must be 18 or older and have agreed to be shown.',
   'Only post photos you took or have the right to use.',
   'No scams, and never ask subscribers to pay you outside 2lovee.',
   'No hate, threats or harassment.',
 ]
-const REPORT_REASONS = ['Nudity or sexual content', 'Someone in it looks under 18', 'Stolen photos or someone else\'s pictures', 'Scam, or asking for money outside 2lovee', 'Hate, threats or harassment', 'Something else']
+const REPORT_REASONS = ['Porn or full nudity', 'Someone in it looks under 18', 'Stolen photos or someone else\'s pictures', 'Scam, or asking for money outside 2lovee', 'Hate, threats or harassment', 'Something else']
 
 const Seg = ({ items, value, set }) => <div className="seg">{items.map(t => <button key={t} aria-pressed={t === value} onClick={() => set(t)}>{t}</button>)}</div>
 const ago = iso => { const s = (Date.now() - new Date(iso)) / 1000; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : s < 86400 ? `${Math.round(s / 3600)}h` : new Date(iso).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' }) }
@@ -205,7 +205,7 @@ function MyPage({ me, reload }) {
         <input name="media" type="file" accept="image/*" />
         <label><input type="checkbox" name="free" />Free for everyone (shows on your page without a subscription)</label>
         <input name="price" type="number" min="100" max="500000" placeholder="Unlock price ₦ for non-subscribers (optional)" />
-        <p className="soft">No nudity or sexual content. Posts that break the creator rules are taken down.</p>
+        <p className="soft">No porn. Posts that break the creator rules are taken down.</p>
         <button className="go">Post</button></form>
         : <p className="note">Pay your listing fee in Dashboard to post and show up in Explore.</p>}
       <CreatorPage me={me} id={me.id} composer={r => setRefresh(() => r)} /></>}</>

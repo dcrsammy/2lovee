@@ -337,7 +337,7 @@ export const config = {
       return await ctx.db.prepare('SELECT title, body, tag, url FROM push_notes WHERE user_id = ? AND created_at > ? ORDER BY id DESC LIMIT 1').bind(u, new Date(Date.now() - 15 * 60e3).toISOString()).first();
     },
 
-    // ---------- creators (subscription section, no explicit content) ----------
+    // ---------- creators (OnlyFans-style, no porn; no word filters, reports and admin takedown only) ----------
     async become_creator(ctx) {
       const u = need(ctx);
       if (!(await meOk(ctx))) fail('Get verified first');
