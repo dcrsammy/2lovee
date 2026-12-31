@@ -90,8 +90,8 @@ function Home({ uid }) {
   if (p.suspended) return <main><h1>Account suspended</h1><p>Contact support.</p></main>
   if (!p.gender) return <ChooseGender done={reload} />
   const tabs = ['Discover', 'Creators', 'Concierge', 'Messages', 'Profile', ...(p.is_admin ? ['Admin'] : [])]
-  // in the soft launch Creators is open to admins only, so it can be tried on the live site
-  const closed = soft && (tab === 'Concierge' || (tab === 'Creators' && !p.is_admin))
+  // in the soft launch Creators and Concierge are open to admins only, so they can be tried on the live site
+  const closed = soft && ['Concierge', 'Creators'].includes(tab) && !p.is_admin
   const locked = !p.verified && !['Profile', 'Admin'].includes(tab) && !closed
   const Page = closed ? () => <><h1>{tab}</h1><Empty><p>Coming soon. We are finishing safety checks and payments first.</p></Empty></>
     : { Discover, Creators, Concierge, Messages, Profile, Admin }[tab]

@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS blocks (
 CREATE TABLE IF NOT EXISTS tasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   member TEXT NOT NULL REFERENCES profiles (id), requested TEXT REFERENCES profiles (id), concierge TEXT REFERENCES profiles (id),
-  title TEXT NOT NULL, place TEXT NOT NULL, at TEXT NOT NULL, budget INTEGER NOT NULL CHECK (budget >= 500),
+  title TEXT NOT NULL, place TEXT NOT NULL, at TEXT NOT NULL, budget INTEGER NOT NULL CHECK (budget >= 500), category TEXT,
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('held','open','accepted','paid','started','done','confirmed','cancelled','disputed')),
   created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -144,4 +144,5 @@ export const migrations = [
   "ALTER TABLE posts ADD COLUMN removed INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE reports ADD COLUMN post_id INTEGER",
   "ALTER TABLE posts ADD COLUMN price INTEGER",
+  "ALTER TABLE tasks ADD COLUMN category TEXT",
 ];

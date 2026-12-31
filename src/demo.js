@@ -10,7 +10,7 @@ const seed = () => ({
   swipes: [{ from_id: 'teni', to_id: 'me', kind: 'date', liked: true }], matches: [], blocks: [], messages: [], subscriptions: [], reviews: [], reports: [], panics: [], payments: [],
   photos: [],
   posts: [{ id: 1, creator: 'zainab', body: 'New ankara looks this week.', created_at: iso(-1) }, { id: 0, creator: 'zainab', body: 'How I tie a gele in five minutes.', free: true, created_at: iso(-3) }], tips: [], unlocks: [], dms: [],
-  tasks: [{ id: 2, member: 'femi', title: 'Buy foodstuff at Bisi market', place: 'Bisi market', at: iso(1), budget: 3000, status: 'open' }],
+  tasks: [{ id: 2, member: 'femi', title: 'Buy foodstuff at Bisi market', place: 'Bisi market', at: iso(1), budget: 3000, category: 'Errands and shopping', status: 'open' }],
 })
 const KEY = '2lovee-demo-v6'
 let T; try { T = JSON.parse(localStorage.getItem(KEY)) } catch {}
@@ -90,9 +90,9 @@ const rpc = {
   },
   post_task: a => {
     if (new Date(a.p_at) < new Date()) fail('Pick a time in the future')
-    const status = /\b(sex|escort|massage|drugs?|guns?|weapon|bedroom|hotel room)\b/i.test(a.p_title + ' ' + a.p_place) ? 'held' : 'open'
-    T.tasks.push({ id: ++n, member: uid, requested: a.p_requested, title: a.p_title, place: a.p_place, at: a.p_at, budget: a.p_budget, status })
-    return status
+    if (!a.p_category) fail('Pick a category')
+    T.tasks.push({ id: ++n, member: uid, requested: a.p_requested, title: a.p_title, place: a.p_place, at: a.p_at, budget: a.p_budget, category: a.p_category, status: 'open' })
+    return 'open'
   },
   task_action: ({ p_id, p_action: act }) => {
     const t = find('tasks', x => x.id === p_id), boss = t.member === uid, helper = t.concierge === uid
@@ -126,6 +126,8 @@ const rpc = {
       messages: T.dms.filter(d => d.creator === c && d.member === m).map(d => { const locked = d.price != null && !d.paid && d.sender !== uid; return { id: d.id, mine: d.sender === uid, price: d.price, paid: d.paid, locked, has_media: !!d.media_path, body: locked ? null : d.body, media_path: locked ? null : d.media_path, created_at: d.created_at } }) }
   },
   dm_inbox: () => [...new Set(T.dms.filter(d => d.creator === uid || d.member === uid).map(d => d.creator + '|' + d.member))].map(k => { const [c, m] = k.split('|'), last = T.dms.filter(d => d.creator === c && d.member === m).at(-1); return { creator: c, member: m, role: c === uid ? 'creator' : 'member', other: find('profiles', p => p.id === (c === uid ? m : c)), unread: 0, last: last.price && !last.paid && last.sender !== uid ? 'Paid message' : last.body || 'Photo' } }),
+  apply_concierge: () => { find('private', r => r.id === uid).wants_concierge = true },
+  concierge_stats: () => ({ cut: 20, jobs: T.tasks.filter(t => t.concierge === uid && t.status === 'confirmed').length, gross: 0, net: 0, reviews: 0, rating: null, applied: !!find('private', r => r.id === uid)?.wants_concierge }),
   admin_post: a => find('posts', p => String(p.id) === String(a.p_id)) || null,
   admin_verify: ({ p_user, p_ok, p_reason }) => {
     const s = find('private', r => r.id === p_user)
@@ -136,6 +138,8 @@ const rpc = {
     if (p_what === 'suspend') find('profiles', p => p.id === p_id).suspended = true
     else if (p_what === 'unsuspend') find('profiles', p => p.id === p_id).suspended = false
     else if (p_what === 'release') find('tasks', t => String(t.id) === p_id).status = 'open'
+    else if (p_what === 'hold_task') find('tasks', t => String(t.id) === p_id).status = 'held'
+    else if (p_what === 'concierge' || p_what === 'no_concierge') { find('profiles', p => p.id === p_id).is_concierge = p_what === 'concierge'; find('private', r => r.id === p_id).wants_concierge = false }
     else if (p_what === 'close') find('reports', r => String(r.id) === p_id).status = 'closed'
     else if (p_what === 'remove_post' || p_what === 'restore_post') find('posts', p => String(p.id) === p_id).removed = p_what === 'remove_post'
     else find('profiles', p => p.id === p_id).subaccount = p_what
